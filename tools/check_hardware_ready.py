@@ -634,7 +634,7 @@ def run_live_check(port: str) -> bool:
     # Per-IMU health via the diag line's completions/nacks/timeouts, not
     # `elbow`'s spread: `elbow` combines both IMUs (see DIAG_LINE_RE's
     # comment above), so it cannot say which one is at fault.
-    # run_demo_live.py's imu_liveness() uses the same counters.
+    # run_demo_live.py's imu_liveness() uses the same completion counters.
     if not diag_samples:
         print(
             "[FAIL] no diag line (shoulder/elbow_completions) seen in 3s -- the firmware "
