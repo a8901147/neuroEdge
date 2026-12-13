@@ -6,6 +6,9 @@ Design and requirements are in [PRD.md](PRD.md); dated findings are in [SESSION_
 ## Build and test
 
 ```sh
+# Everything CI runs, plus the ThreadSanitizer tests, on a clean clone of the current commit
+tools/check_all.sh            # --quick skips the sanitizer builds; --help for details
+
 # Host C++ tests (Debug + malloc_count==0 heap guard)
 cmake --preset debug-heapguard && cmake --build --preset debug-heapguard -j
 ctest --preset debug-heapguard --output-on-failure

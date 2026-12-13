@@ -14,6 +14,8 @@ versions follow [Semantic Versioning](https://semver.org/). What was verified on
   from hanging to horizontal); its tests pin when the gravity-vector angle equals the elbow angle.
 - README: a video of the MuJoCo Unitree G1 model driven by the live sensors (`docs/demo_mujoco_g1.gif`, `.mp4`).
 - README: two short recordings of the EMG envelope (relaxed, grip), `docs/emg_relaxed.gif`, `docs/emg_grip.gif`.
+- `tools/check_all.sh`: runs the CI checks, plus the ThreadSanitizer tests, on a clean clone of the current commit, so
+  a file missing from the commit fails locally as it would in CI.
 
 ### Changed
 - `DEVELOPMENT.md` rewritten: build and test commands, starting the app over SWD, and the rules the code and documents follow.
