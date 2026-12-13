@@ -80,8 +80,8 @@ minutes.
 The firmware reads the MyoWare's envelope (`ENV`), already rectified and low-passed in hardware: one number per moment,
 enough for an on/off grip. Reading the `RAW` output at 1 kHz or more would allow digital band-pass filtering, the
 time-domain features of Hudgins et al. (1993) (mean absolute value, waveform length, zero crossings, slope sign
-changes), and with them proportional grip force or several grip classes. The repository's generic pipeline (`Pipeline`,
-`LdaClassifier`, `include/edgeneuro/`) is built for that case but does not drive the arm today.
+changes), and with them proportional grip force or several grip classes. The repository's generic pipeline
+(`EdgeNeuro<>` with `LdaClassifier`, in `include/edgeneuro/`) is built for that case but does not drive the arm today.
 
 ## References
 

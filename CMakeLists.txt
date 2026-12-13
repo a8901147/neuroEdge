@@ -64,10 +64,10 @@ if(TARGET edgeneuro_heap_guard)
 endif()
 
 # ---------------------------------------------------------------------------
-# Phase 2: CSV-replaying "twin" of the real firmware control loop
-# (GripStateMachine + ComplementaryFilter + SlewRateLimiter, bypassing
-# Pipeline/EdgeNeuro<> -- see the file's own header comment), emitting one
-# line/tick to stdout for tools/mujoco_bridge/run_demo.py to consume.
+# CSV replay for the MuJoCo G1 scene (tools/mujoco_bridge/run_demo.py reads
+# its stdout, one line per sample). It runs an older version of the control
+# logic (ComplementaryFilter shoulder angles, one grip threshold), not the
+# firmware's current loop; see the file's header comment.
 # ---------------------------------------------------------------------------
 add_executable(edgeneuro_mujoco_bridge_demo src/mujoco_bridge_demo.cpp)
 target_link_libraries(edgeneuro_mujoco_bridge_demo PRIVATE edgeneuro_core)
