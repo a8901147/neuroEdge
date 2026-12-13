@@ -69,7 +69,7 @@ endif()
 # tools/mujoco_bridge/test_imu_to_mujoco.py. Its shoulder_pitch/shoulder_roll
 # (complementary filter) and grip (one threshold, no EMA) are an older
 # version of the control logic than the firmware's; its elbow angle uses the
-# firmware's formula. See the file's header comment.
+# firmware's formula.
 # ---------------------------------------------------------------------------
 add_executable(edgeneuro_mujoco_bridge_demo src/mujoco_bridge_demo.cpp)
 target_link_libraries(edgeneuro_mujoco_bridge_demo PRIVATE edgeneuro_core)
