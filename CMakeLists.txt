@@ -64,10 +64,12 @@ if(TARGET edgeneuro_heap_guard)
 endif()
 
 # ---------------------------------------------------------------------------
-# CSV replay for the MuJoCo G1 scene (tools/mujoco_bridge/run_demo.py reads
-# its stdout, one line per sample). It runs an older version of the control
-# logic (ComplementaryFilter shoulder angles, one grip threshold), not the
-# firmware's current loop; see the file's header comment.
+# Host-side CSV replay: prints one line per CSV sample to stdout, read by
+# tools/mujoco_bridge/run_demo.py (MuJoCo G1 scene) and
+# tools/mujoco_bridge/test_imu_to_mujoco.py. Its shoulder_pitch/shoulder_roll
+# (complementary filter) and grip (one threshold, no EMA) are an older
+# version of the control logic than the firmware's; its elbow angle uses the
+# firmware's formula. See the file's header comment.
 # ---------------------------------------------------------------------------
 add_executable(edgeneuro_mujoco_bridge_demo src/mujoco_bridge_demo.cpp)
 target_link_libraries(edgeneuro_mujoco_bridge_demo PRIVATE edgeneuro_core)
