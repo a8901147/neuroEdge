@@ -33,7 +33,8 @@ was already stuck BUSY before the scan even started.
 the scanner) and checks the actual thing the MuJoCo bridge depends on:
 both MPU6050 wake-up writes succeeding (g_wake_result_shoulder/elbow via
 `mdw`), and a few live seconds of real UART output actually containing
-non-default, changing shoulder_pitch/shoulder_roll/elbow values -- not
+non-default, changing shoulder_pitch/shoulder_roll values, with reads
+completing on both IMUs -- not
 just "the address ACKed" (--i2c-scan) or "the port opens" (the basic
 checks), which both passed multiple times during Stage 6 bring-up while
 the arm was still completely frozen in the MuJoCo viewer, either because
@@ -78,17 +79,12 @@ LIVE_LINE_RE = re.compile(
     r"elbow=(?P<elbow>[-\d.eE+]+)"
 )
 
-# `elbow` above is NOT a raw per-IMU reading -- it's shoulder_pitch minus
-# elbow_pitch, clamped to >=0 (see phase3_control_loop_main.cpp's sign-
-# verification comment), so a real, live elbow IMU can still make `elbow`
-# read frozen at exactly 0.0 for an entire capture window whenever the arm
-# happens to sit in the pose where that difference is negative -- confirmed
-# 2026-08-23, twice, on hardware that diag_shoulder/elbow_completions proved
-# was completely healthy both times. This diag line's completions/nacks/
-# timeouts are a real per-IMU I2C-level signal, not a derived/clamped value,
-# so they're what --live-check actually uses to judge shoulder/elbow health
-# below; the `elbow` field itself is only still checked for gross staleness
-# (frozen means the port's fully wedged, not that this specific IMU is bad).
+# `elbow` above is not a per-IMU reading: it is the angle (radians) between
+# the two IMUs' gravity vectors, computed from both, and 0.0 while either
+# has no reading yet. A frozen or odd `elbow` cannot say which IMU is at
+# fault. The diag line's completions/nacks/timeouts are counted per IMU at
+# the I2C level, so --live-check judges each IMU's health from them below;
+# `elbow` is parsed but not checked.
 DIAG_LINE_RE = re.compile(
     r"diag shoulder_completions=(?P<shoulder_completions>\d+) "
     r"elbow_completions=(?P<elbow_completions>\d+) "
@@ -617,8 +613,8 @@ def run_live_check(port: str) -> bool:
             "directly (no SWD at all) to isolate this run's actual cause fresh."
         )
 
-    # shoulder_pitch/shoulder_roll are raw ComplementaryFilter output (not
-    # derived/clamped like `elbow`, see DIAG_LINE_RE's comment above), so a
+    # shoulder_pitch/shoulder_roll are raw ComplementaryFilter output from the
+    # shoulder IMU alone (unlike `elbow`, see DIAG_LINE_RE's comment above), so a
     # stuck/never-initialized filter reading exactly 0.0 with zero variance
     # forever is still a meaningful, real signal here -- that was the exact
     # symptom that cost the most debugging time during Stage 6 bring-up
@@ -636,13 +632,9 @@ def run_live_check(port: str) -> bool:
               f"{'frozen at ' + str(values[0]) if stuck else f'varying (spread={spread:.4f})'}")
 
     # Per-IMU health via the diag line's completions/nacks/timeouts, not
-    # `elbow`'s spread -- `elbow` is shoulder_pitch minus elbow_pitch,
-    # clamped to >=0, so a perfectly healthy elbow IMU can still make it
-    # read frozen at 0.0 for an entire 3s window whenever the arm happens to
-    # sit in the pose where that difference goes negative. Confirmed
-    # 2026-08-23, twice, against hardware these completions counters proved
-    # was completely healthy both times -- see run_demo_live.py's
-    # imu_liveness() for the same reasoning applied there.
+    # `elbow`'s spread: `elbow` combines both IMUs (see DIAG_LINE_RE's
+    # comment above), so it cannot say which one is at fault.
+    # run_demo_live.py's imu_liveness() uses the same counters.
     if not diag_samples:
         print(
             "[FAIL] no diag line (shoulder/elbow_completions) seen in 3s -- the firmware "
@@ -688,7 +680,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--live-check", action="store_true",
-        help="flash the real Stage 6 firmware and verify live shoulder/roll/elbow data actually changes",
+        help="flash phase3_control_loop, then check that both IMUs woke up and are read and the shoulder data changes",
     )
     parser.add_argument(
         "--sensors", action="store_true",

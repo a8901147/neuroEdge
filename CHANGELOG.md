@@ -44,6 +44,13 @@ versions follow [Semantic Versioning](https://semver.org/). What was verified on
   threshold, a 0 release, or a release above the grip threshold); the thresholds in use stay.
 - After the once-a-second power-register read, the I2C turn passed twice (back to the same sensor), so that sensor
   read twice in a row.
+- Descriptions that no longer matched the code:
+  - `check_hardware_ready.py` described the streamed `elbow` value as shoulder pitch minus elbow pitch; it is the angle
+    between the two IMUs' gravity vectors, and `--live-check` judges each IMU by its I2C read counters, not by `elbow`.
+  - `docs/EVALUATION.md` named the generic pipeline `Pipeline`; it is `EdgeNeuro<>`.
+  - `CMakeLists.txt` called the CSV-replay demo a twin of the firmware loop; it runs an older version of the control
+    logic.
+  - The README's tools table did not list `check_hardware_ready.py --live-check`.
 
 ## [1.4.1] — 2026-10-10
 
