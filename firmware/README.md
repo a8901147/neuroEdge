@@ -83,8 +83,9 @@ openocd -f openocd.cfg -c "init; reset halt; reg msp [read_memory 0x08004000 32 
 python3 ../tools/check_hardware_ready.py --boot-check
 ```
 
-This relies on `Reset_Handler` enabling the FPU itself. A standalone power-up with no ST-Link still goes through the
-bootloader.
+This relies on `Reset_Handler` enabling the FPU itself, which `src/startup.c` does from v1.2.0 on; with older
+firmware the direct start HardFaults on the first floating-point instruction (UFSR.NOCP). A standalone power-up with no
+ST-Link still goes through the bootloader.
 
 ## Targets
 

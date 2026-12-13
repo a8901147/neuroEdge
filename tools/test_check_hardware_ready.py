@@ -183,7 +183,7 @@ class SensorCheckTest(unittest.TestCase):
 
 
 class BootCheckTest(unittest.TestCase):
-    """--boot-check (DEVELOPMENT.md says to always run it after a flash): reads the PC over SWD -- faked here -- and says
+    """--boot-check (firmware/README.md says to run it after a flash): reads the PC over SWD -- faked here -- and says
     whether execution reached the app, sits in the WeAct bootloader, or sits in the factory ROM bootloader."""
 
     def run_check(self, pcs, poll_seconds=3.0):

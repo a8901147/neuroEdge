@@ -18,7 +18,10 @@ versions follow [Semantic Versioning](https://semver.org/). What was verified on
   a file missing from the commit fails locally as it would in CI.
 
 ### Changed
-- `DEVELOPMENT.md` rewritten: build and test commands, starting the app over SWD, and the rules the code and documents follow.
+- `DEVELOPMENT.md` rewritten: build and test commands and the rules the code and documents follow. For the hardware
+  and for starting the app after an SWD flash it points to `firmware/README.md`, as `check_hardware_ready.py` now
+  does too. `firmware/README.md` also says that this start, a jump straight to the app's reset handler, needs
+  firmware from v1.2.0 on.
 - The EMG calibration refuses a result whose grip the board could not detect, sends nothing, and offers to record
   again; the check uses each window's midpoint, close to what the firmware's EMA compares.
 - The documents name the project neuroEdge, as the repository is named (`EdgeNeuro<>` stays the pipeline template).

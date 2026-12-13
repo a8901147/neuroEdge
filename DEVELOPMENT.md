@@ -2,6 +2,7 @@
 
 How to build, flash and test this repository, and the rules its code and documents follow.
 Design and requirements are in [PRD.md](PRD.md); dated findings are in [SESSION_LOG.md](SESSION_LOG.md).
+The hardware, its wiring and how to start the app after an SWD flash are in [firmware/README.md](firmware/README.md).
 
 ## Build and test
 
@@ -24,20 +25,6 @@ cmake --build build --target flash_<name>   # needs ST-Link attached
 # Python tests (tools/, tools/mujoco_bridge/): .github/workflows/ci.yml lists what CI runs.
 ```
 
-## Starting the app after an SWD flash
-
-After an SWD flash the WeAct bootloader often does not jump to the app (unplug/replug and `reset run` are both
-unreliable). Start the app by jumping straight to its Reset_Handler over SWD, bypassing the bootloader:
-
-```sh
-openocd -f firmware/openocd.cfg -c "init; reset halt; reg msp [read_memory 0x08004000 32 1]; reg pc [expr {[read_memory 0x08004004 32 1] & ~1}]; reg xPSR 0x01000000; resume; exit"
-```
-
-This needs firmware from v1.2.0 on: before that, `startup.c` never enabled the FPU and the apps only ran because the
-bootloader left it on (a direct jump HardFaulted with UFSR.NOCP). Always confirm with
-`tools/check_hardware_ready.py --boot-check` before debugging further. A standalone power-on (no ST-Link) still depends
-on the bootloader.
-
 ## Rules
 
 - **No unverified STM32 register values.** Every register field written in `firmware/` is checked against RM0368 or
@@ -54,9 +41,3 @@ on the bootloader.
   grasp worked at only one pose either way.
 - **Documentation claims are checked against the code.** README, PRD and firmware/README state only what the code or a
   dated measurement supports; `tools/test_docs_match_code.py` checks the numbers in CI.
-
-## Target hardware
-
-STM32F401RCT6 Black Pill, 1x MyoWare 2.0 (EMG, PA0/ADC1), 2x MPU6050 (I2C1, PB6/PB7, addresses 0x68/0x69 via AD0).
-MeArm with 4x SG92R servos on TIM3 CH1-4 (PA6 base, PA7 shoulder, PB0 elbow, PB1 claw), own 4xAA supply. FT232RL
-USB-serial adapter (the CP2102 has a known firmware-lockup bug; see `tools/usb_serial_port.py`).

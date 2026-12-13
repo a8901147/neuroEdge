@@ -222,13 +222,13 @@ def check_boot_reached_app(poll_seconds: float = 25.0) -> bool:
     app (2026-09-10: only a physical replug worked; by 2026-10-03 even that
     and `reset run` were unreliable; its mechanism is unknown -- the binary
     is closed source). The reliable start since 2026-10-03 is the SWD jump
-    straight to the app's Reset_Handler (START_APP_CMD, DEVELOPMENT.md). This
+    straight to the app's Reset_Handler (START_APP_CMD, firmware/README.md). This
     polls for up to poll_seconds, so a start or replug done meanwhile is
     seen, and on failure prints that command.
     """
     print("\n--- Boot sanity check (does execution actually reach the app?) ---")
     print(
-        f"    If this was just flashed, start the app with the SWD jump (DEVELOPMENT.md):\n"
+        f"    If this was just flashed, start the app with the SWD jump (firmware/README.md):\n"
         f"    {START_APP_CMD}\n"
         f"    Polling for up to {poll_seconds:.0f}s..."
     )
@@ -271,8 +271,8 @@ def check_boot_reached_app(poll_seconds: float = 25.0) -> bool:
     return False
 
 
-# 2026-10-03: the reliable way to start the app after an SWD flash -- jump straight to its Reset_Handler, bypassing
-# the WeAct bootloader (needs firmware with the FPU-enable fix in startup.c; see DEVELOPMENT.md)
+# Starting the app after an SWD flash: jump straight to its Reset_Handler, bypassing the WeAct bootloader. This
+# needs firmware from v1.2.0 on, whose startup.c enables the FPU (see firmware/README.md).
 START_APP_CMD = ('openocd -f firmware/openocd.cfg -c "init; reset halt; reg msp [read_memory 0x08004000 32 1]; '
                  'reg pc [expr {[read_memory 0x08004004 32 1] & ~1}]; reg xPSR 0x01000000; resume; exit"')
 
