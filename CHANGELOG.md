@@ -34,6 +34,10 @@ versions follow [Semantic Versioning](https://semver.org/). What was verified on
   and give 1 kHz as the control loop's rate.
 - README and PRD report the generic pipeline's on-target latency for the wearable configuration (1 EMG + 6 IMU
   channels) only. The 32-channel stress configuration stays in the benchmark code (`latency_configs.hpp`).
+- README: the demo video comes first, right after the tagline, with a caption saying what it shows. The three
+  recordings (physical arm, MuJoCo humanoid, EMG envelope) are under one heading, and the system diagram opens
+  "What it does". The latency table states that the LDA's weights are placeholders, so it measures computation time
+  only.
 
 ### Fixed
 - The firmware refuses EMG threshold lines that would grip at rest, never grip or never release (a 0 or above-ADC
