@@ -3,6 +3,12 @@
 Low-cost, intuitive control of a robotic arm from a person's own arm motion and muscle activity: a testbed for the
 problems that keep myoelectric prosthetic arms expensive and hard to use.
 
+![The physical arm following the operator's arm: reach, hook the tape roll, lift, carry right, release](docs/demo.gif)
+
+*The physical arm following the operator's arm: it reaches forward and left, hooks a roll of tape, lifts it, carries it
+to the right and releases it. One run, in real time (27 s, sound removed); details under
+[What has been shown so far](#what-has-been-shown-so-far). [Higher-resolution video (MP4)](docs/demo.mp4).*
+
 ## Why
 
 Myoelectric prosthetic arms are costly, and a large share of users abandon them (Biddiss & Chau, 2007). The control
@@ -27,15 +33,14 @@ inexpensive, off-the-shelf parts:
 of two MuJoCo models (a MeArm model or a Unitree G1 humanoid arm and hand). It has not been tested with prosthesis
 users.
 
+## What has been shown so far
+
 **Demo task:** arm hanging → reach forward → swing left → grip a roll of tape → lift → swing right → place.
-**What has been shown so far** (one run on video, 2026-10-09, one person wearing the sensors): from hanging, the arm
+
+**The physical arm** (the video at the top: one run, 2026-10-09, one person wearing the sensors): from hanging, the arm
 reached forward and left, hooked the claw through the tape roll's core, lifted it, carried it to the right and released
 it there by relaxing the grip; the tape dropped onto the desk from about claw height. Lowering the tape onto a surface
 before releasing it is not yet shown, and no success rate over repeated trials has been measured.
-
-![The physical arm following the operator's arm: reach, hook the tape roll, lift, carry right, release](docs/demo.gif)
-
-*The run described above, in real time (27 s, sound removed). [Higher-resolution video (MP4)](docs/demo.mp4).*
 
 **The same sensors driving the MuJoCo humanoid** (one run on video, 2026-10-13, inset: the operator). The G1 model's arm
 follows the operator's arm; its hand closes on a ball when the operator grips and releases it when the operator relaxes.
@@ -53,6 +58,8 @@ for `emg_max`. With the hand relaxed it stayed at about 700–750; a grip raised
 | --- | --- |
 | ![EMG envelope with the hand relaxed](docs/emg_relaxed.gif) | ![EMG envelope during a grip](docs/emg_grip.gif) |
 
+## What it does
+
 ```
  MyoWare 2.0 ENV (3.6 Hz) ──ADC─────┐
  MPU6050 upper arm (0x68) ──I2C1────┤   STM32F401 Black Pill, 16 MHz        USART2 115200
@@ -61,8 +68,6 @@ for `emg_max`. With the hand relaxed it stayed at about 700–750; a grip raised
                                     └──▶ TIM3 PWM 50 Hz ──▶ MeArm base / shoulder /      └─ MuJoCo Unitree G1 arm+hand
                                                              elbow / claw servos
 ```
-
-## What it does
 
 On the physical arm, computed on the STM32 (the MuJoCo models use different mappings; see
 [PRD.md §5](PRD.md#5-control-design)). Only the IMUs' accelerometers (gravity direction) are used for control; the
@@ -89,12 +94,13 @@ applies a new pulse width at the start of each 20 ms PWM frame, so each servo re
 | Tests | 250 Catch2 test cases (98.7 % line, 88.6 % branch coverage of `include/` + `src/`); 603 Python test functions |
 
 Per-sample latency of the generic `EdgeNeuro<>` pipeline, on synthetic input. Both machines run the same engine code
-(`include/edgeneuro/bench/latency_configs.hpp`). The arm's control path does not use this pipeline (PRD §3); its
-real-time evidence is the main loop holding 1 kHz above.
+(`include/edgeneuro/bench/latency_configs.hpp`). The LDA's weights are placeholders (all equal, no trained model), so
+these numbers are computation time, not classification results. The arm's control path does not use this pipeline
+(PRD §3); its real-time evidence is the main loop holding 1 kHz above.
 
 | Mode | Apple M1 (Release) | STM32F401 @ 16 MHz, mean | STM32: the tick that classifies (every 50th) | CPU at 1 kHz |
 | --- | --- | --- | --- | --- |
-| `<1,6>`: 1 EMG + 6 IMU channels, IIR, MAV, LDA (3 classes) | ~7.5 ns | 15.0 µs | 317 µs | 1.5 % |
+| `<1,6>`: 1 EMG + 6 IMU channels, IIR, MAV, LDA (3 classes, placeholder weights) | ~7.5 ns | 15.0 µs | 317 µs | 1.5 % |
 
 **Known limitations**
 - Moving the arm can make the EMG read higher than a grip: a relaxed hand moving through the demo reached 3848 ADC
