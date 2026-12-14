@@ -24,8 +24,8 @@ TEST_CASE("ThresholdCalibrator computes the midpoint between relaxed max and con
     REQUIRE(cal.threshold() == Approx((495.0f + 3689.0f) / 2.0f));
 }
 
-TEST_CASE("ThresholdCalibrator matches this project's real Stage 5a data", "[control]") {
-    // SESSION_LOG.md, August 2026: relaxed ~434-495, sustained clench ~3700+.
+TEST_CASE("ThresholdCalibrator matches this project's real MyoWare readings", "[control]") {
+    // Readings from emg_grip_control; SESSION_LOG.md (08-17 to 08-18) records relaxed ~450 and clenched ~3700.
     ThresholdCalibrator<float> cal;
     for (float v : {434.0f, 495.0f, 484.0f, 478.0f, 479.0f}) {
         cal.observe_relaxed(v);

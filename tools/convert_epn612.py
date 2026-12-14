@@ -23,9 +23,9 @@ confirming that's the realistic embedded-systems case, not a synthetic
 simplification. The fix is NOT to change the C++ engine: resample the
 slower IMU stream up to the EMG sample count with zero-order hold (repeat
 the last known IMU reading until proportionally the next one would arrive),
-by length ratio rather than an assumed fixed Hz value. Real Phase 3
-firmware would do the same thing in its main loop: run at the EMG ADC's
-rate, only refresh the IMU reading every Nth tick.
+by length ratio rather than an assumed fixed Hz value. The product
+firmware's main loop works the same way: it runs at the EMG ADC's 1 kHz
+rate and refreshes each IMU reading only when an I2C read completes.
 
 Usage:
     python3 tools/convert_epn612.py --convert \

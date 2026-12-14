@@ -1,18 +1,18 @@
-// Stage 5a: the EMG half of Phase 3's split control loop (see PRD.md
-// §3, system architecture), running on real
-// hardware for the first time -- GripStateMachine and SlewRateLimiter
-// were only ever exercised against synthetic values in Host tests
-// (tests/test_grip_state_machine.cpp, tests/test_slew_rate_limiter.cpp)
-// until now. Deliberately independent of the MPU6050/IMU side (currently
-// blocked -- see Stage 4b), and of Pipeline/EdgeNeuro<> entirely, per the
-// same architecture decision.
+// emg_grip_control: the EMG half of the control loop (see PRD.md §3,
+// system architecture) on real hardware: GripStateMachine and
+// SlewRateLimiter fed by a real MyoWare instead of the synthetic values of
+// their host tests (tests/test_grip_state_machine.cpp,
+// tests/test_slew_rate_limiter.cpp). Deliberately independent of the
+// MPU6050/IMU side, and of EdgeNeuro<> entirely, per the same architecture
+// decision.
 //
-// Timer + ADC setup is copied verbatim from Stage 3c/3d
-// (timer_adc_1khz_main.c) -- TIM2 TRGO -> ADC1 EXTSEL hardware trigger,
-// already empirically confirmed accurate to <0.5% (SESSION_LOG.md, August 2026).
-// That real, measured 1ms period is why dt=0.001f below is a fact, not a
-// guess, unlike Stage 4b's I2C loop where the assumed dt turned out to be
-// off by 35% (see complementary_filter_stress_test_main.cpp (removed 2026-09-26, see git history b7717fa)).
+// Timer + ADC setup is copied verbatim from timer_adc_1khz_main.c -- TIM2
+// TRGO -> ADC1 EXTSEL hardware trigger, already empirically confirmed
+// accurate to within 0.5% (SESSION_LOG.md, 08-15: 1.002-1.005 s per 1000
+// samples). That real, measured 1ms period is why dt=0.001f below is a
+// fact, not a guess, unlike complementary_filter_hello_main.cpp's I2C loop,
+// whose delay() pacing suggests ~250ms per iteration while a loop of the
+// same shape measured 163.4ms, 35% less (see kDt there).
 //
 // Threshold can be computed at boot by ThresholdCalibrator
 // (include/edgeneuro/control/threshold_calibrator.hpp) from a short
@@ -149,7 +149,7 @@ static void adc1_init_timer_triggered(void) {
 }
 
 // Blinks `code` short pulses then a long pause, forever -- UART-independent
-// diagnostic, same pattern as every other stage's blink_code().
+// diagnostic, identical to blink_code() in i2c_mpu6050_hello_main.c.
 static void blink_code(int code) {
     while (1) {
         for (int i = 0; i < code; ++i) {
@@ -255,8 +255,9 @@ int main(void) {
                 usart2_send_string(grip.is_gripping() ? "EDGE -> Gripping\r\n" : "EDGE -> Released\r\n");
             }
 
-            // Periodic summary, same 1000-sample (~1s) cadence as Stage
-            // 3c/3d -- 9600 baud can't sustain one line per 1ms sample.
+            // Periodic summary, same 1000-sample (~1s) cadence as
+            // timer_adc_1khz_main.c -- 9600 baud can't sustain one line
+            // per 1ms sample.
             if (sample_count % 1000u == 0u) {
                 usart2_send_string("raw_min=");
                 usart2_send_uint(window_min);

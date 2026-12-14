@@ -1,5 +1,5 @@
 <mujoco model="edgeneuro_arm_hand">
-  <!-- Phase 2, iteration 3 (2026-09-02): forked from mujoco_menagerie's
+  <!-- Forked from mujoco_menagerie's
        unitree_g1/g1_with_hands.xml (Apache-2.0/BSD-3-Clause per that
        package's LICENSE) -- replaces the previous shadow_hand-based fork
        (see git history) after two real problems surfaced with it: (1) the

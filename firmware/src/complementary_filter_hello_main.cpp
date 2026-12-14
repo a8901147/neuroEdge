@@ -1,20 +1,19 @@
-// Stage 4b: integrates the already Host-tested
-// include/edgeneuro/fusion/complementary_filter.hpp with real MPU6050
-// data over I2C1 -- the first time this project's own C++ engine code
-// consumes real target-side sensor data, not just a stub/CSV provider.
+// complementary_filter_hello: runs the host-tested
+// include/edgeneuro/fusion/complementary_filter.hpp on real MPU6050 data
+// read over I2C1, on the target.
 //
-// Isolated from the rest of the EdgeNeuro pipeline on purpose (no
-// EdgeNeuro<> instantiation, no EMG/ADC involved here) -- this only
-// answers "does ComplementaryFilter behave sensibly fed real IMU data on
-// the target," matching the project's one-variable-at-a-time discipline
-// (Stage 3a UART alone, 3b ADC alone, 3c/3d combined; 4a I2C+MPU6050
-// alone, this stage adds the filter on top of 4a's now-verified read path).
+// Isolated from the rest of the engine on purpose (no EdgeNeuro<>
+// instantiation, no EMG/ADC involved here) -- this only answers "does
+// ComplementaryFilter behave sensibly fed real IMU data on the target,"
+// one variable at a time like the other bring-up targets (uart_hello
+// tests the UART, adc_hello adds the ADC, timer_adc_1khz triggers the ADC
+// from TIM2, i2c_mpu6050_hello reads the MPU6050, and this target adds the
+// filter on top of that read path).
 //
-// I2C1/MPU6050 register values and the read sequence are unchanged from
-// Stage 4a (see i2c_mpu6050_hello_main.cpp's header comment for the full
-// RM0368 / InvenSense register-map citations) -- copied here rather than
-// shared via a header, matching every other stage file in this directory
-// being self-contained.
+// I2C1/MPU6050 register values and the read sequence are the same as in
+// i2c_mpu6050_hello_main.c (see its header comment for the full RM0368 /
+// InvenSense register-map citations) -- copied here rather than shared via
+// a header, as every bring-up file in this directory is self-contained.
 //
 // Unit conversions feeding the filter (verified, not guessed):
 //   - Gyro: default FS_SEL=0 -> 131 LSB/(deg/s) (InvenSense PS-MPU-6000A-00
@@ -25,22 +24,21 @@
 //     raw counts instead of true g would still work numerically -- divided
 //     here anyway for a value that means something when read off a debugger.
 //
-// dt: measured, not a delay()-derived guess -- see kDt below and
-// SESSION_LOG.md, August 2026, for how complementary_filter_stress_test_main.cpp (removed 2026-09-26, see git history b7717fa)
-// established this loop shape's real ~163ms period. This stage's loop is
-// still far coarser than a real control loop (see next paragraph), but is
+// dt: kDt below is the period measured on a loop of the same shape (see
+// its comment), not a delay()-derived guess. This target's loop is still
+// far coarser than the product firmware's (see next paragraph), but is
 // fine for a first "does the fusion respond sensibly to real motion" check.
 //
-// This will NOT get wired into EdgeNeuro<>'s Pipeline -- confirmed
-// (PRD.md §3, system architecture) that IMU
-// orientation bypasses Pipeline entirely: Pipeline's window/classify only
-// produces a result once every WindowSize samples, which is far too laggy
-// for orientation that's supposed to track the wearer's real arm
-// continuously. The real Phase 3 path is closer to what this file already
-// does (read sensor, update() every fresh reading, use roll()/pitch()
-// directly) than to a Pipeline integration -- future work here is
-// tightening the loop timing and making the I2C read non-blocking so it
-// doesn't compete with EMG's 1kHz sampling, not routing through Pipeline.
+// IMU orientation does not go through EdgeNeuro<> (PRD.md §3, system
+// architecture): its window/classify path only produces a result once
+// every WindowSize samples, far too laggy for orientation that has to
+// track the wearer's arm continuously. The product firmware
+// (phase3_control_loop_main.cpp) reads each IMU with a non-blocking I2C
+// state machine, so the reads don't stall the 1kHz EMG loop, and updates
+// its ComplementaryFilter on every fresh upper-arm reading, as this file
+// does. There the filter output is only streamed for diagnostics; the
+// servos are driven from the raw gravity vectors
+// (include/edgeneuro/control/mearm_input_filter.hpp).
 
 #include <cmath>
 #include <cstdint>
@@ -48,7 +46,7 @@
 #include "edgeneuro/fusion/complementary_filter.hpp"
 #include "stm32f4xx.h"
 
-#define MPU6050_ADDR 0x68u // matches Stage 4a; WHO_AM_I check below accepts 0x68 or 0x72
+#define MPU6050_ADDR 0x68u // matches i2c_mpu6050_hello_main.c; WHO_AM_I check below accepts 0x68 or 0x72
 #define LED_PIN 13u
 
 // Diagnostic-only globals, readable via `openocd ... mdw` without relying
@@ -58,7 +56,7 @@ volatile int g_who_am_i_result = -1;
 volatile int g_wake_result = -1;
 volatile int g_loop_count = 0;
 volatile int g_last_read_result = -1;
-volatile uint32_t g_sr1_at_af = 0xFFFFFFFFu; // SR1 snapshot at the moment AF is detected, see Stage 4a
+volatile uint32_t g_sr1_at_af = 0xFFFFFFFFu; // SR1 snapshot at the moment AF is detected, see i2c_mpu6050_hello_main.c
 
 static void delay(uint32_t count) {
     while (count--) {
@@ -66,7 +64,7 @@ static void delay(uint32_t count) {
     }
 }
 
-// --- USART2 (unchanged from every prior stage) ---
+// --- USART2 (same as uart_hello_main.c) ---
 
 static void usart2_init(void) {
     RCC->AHB1ENR |= RCC_AHB1ENR_GPIOAEN;
@@ -126,7 +124,7 @@ static void usart2_send_deg_x10(float radians) {
     usart2_send_int(tenths);
 }
 
-// --- I2C1 master driver (PB6=SCL, PB7=SDA) -- unchanged from Stage 4a ---
+// --- I2C1 master driver (PB6=SCL, PB7=SDA) -- copied from i2c_mpu6050_hello_main.c ---
 
 static void i2c1_init(void) {
     RCC->AHB1ENR |= RCC_AHB1ENR_GPIOBEN;
@@ -210,7 +208,7 @@ static int mpu6050_write_reg(uint8_t reg, uint8_t value) {
     return 0;
 }
 
-// See Stage 4a (i2c_mpu6050_hello_main.c) for why the tail of a multi-byte
+// See i2c_mpu6050_hello_main.c for why the tail of a multi-byte
 // read must be timed off BTF, not RXNE -- this is copied verbatim from
 // the version that was empirically confirmed working on real hardware.
 static int mpu6050_read_regs(uint8_t reg, uint8_t *out, uint32_t len) {
@@ -296,7 +294,10 @@ int main(void) {
         usart2_send_string("MPU6050 WHO_AM_I read FAILED\r\n");
         blink_code(1);
     }
-    if (who_am_i != 0x68u && who_am_i != 0x72u) { // see Stage 4a: this board reports 0x72
+    // A GY-521 module returned 0x72 on every read, not the register map's
+    // 0x68 (2026-08-15, git show b7717fa:PRD.md; see
+    // i2c_mpu6050_hello_main.c), so both are accepted.
+    if (who_am_i != 0x68u && who_am_i != 0x72u) {
         usart2_send_string("MPU6050 WHO_AM_I MISMATCH, got 0x");
         usart2_send_int(who_am_i);
         usart2_send_string("\r\n");
@@ -310,14 +311,16 @@ int main(void) {
     }
     delay(1000000u);
 
-    // Measured, not estimated: complementary_filter_stress_test_main.cpp (removed 2026-09-26, see git history b7717fa)
-    // runs this same delay(400000u)-paced loop shape (I2C transaction +
-    // two UART prints per iteration) and wall-clock timing over a 60s/367-
-    // iteration run gave 163.4ms/iteration, not the ~250ms a delay()-only
-    // estimate would suggest (see SESSION_LOG.md, August 2026). This loop's
-    // I2C read is longer (14 bytes vs. the stress test's 1-byte LCD
-    // write), so re-measure directly once a working MPU6050 is attached;
-    // 0.163f is a much closer starting point than the old guess either way.
+    // Measured, not estimated: complementary_filter_stress_test_main.cpp, no
+    // longer in the tree (git show b7717fa:firmware/src/complementary_filter_stress_test_main.cpp),
+    // ran this same delay(400000u)-paced loop shape (an I2C transaction and
+    // a UART status line per iteration), and wall-clock timing over a
+    // 60s/367-iteration run gave 163.4ms/iteration, not the ~250ms a
+    // delay()-only estimate would suggest (measured 2026-08-17, recorded in
+    // git show b7717fa:PRD.md). This loop's I2C read is longer (14 bytes vs.
+    // the stress test's 1-byte LCD write), so re-measure it directly with an
+    // MPU6050 attached; 0.163f is a much closer starting point than the
+    // delay()-based estimate either way.
     constexpr float kDt = 0.163f;
     constexpr float kDegToRad = 3.14159265f / 180.0f;
     constexpr float kGyroLsbPerDegPerSec = 131.0f;  // FS_SEL=0

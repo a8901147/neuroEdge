@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
-"""Pre-flight hardware check for the Phase 1.5 STM32 spike.
+"""Pre-flight check of the ST-Link, the USB-serial adapter and the STM32 board.
 
 Run this BEFORE flashing/reading UART, instead of discovering mid-task
-that the USB-TTL adapter silently dropped -- this exact failure mode
-recurred repeatedly during development (see SESSION_LOG.md, August 2026): the
-/dev/tty.usbserial-* device node can exist while the port is still
-unusable (opening it raises a termios EINVAL), so a bare `ls` or even
-`system_profiler` alone is NOT enough to confirm the adapter is really
-ready -- this script actually opens and configures the port, which is
-the same operation flashing/reading will need to do.
+that the USB-TTL adapter silently dropped: the /dev/tty.usbserial-*
+device node can exist while the port is still unusable (opening it
+raises a termios EINVAL), so a bare `ls` or even `system_profiler` alone
+is NOT enough to confirm the adapter is really ready -- this script
+actually opens and configures the port, which is the same operation
+flashing/reading will need to do.
 
 Usage:
     python3 tools/check_hardware_ready.py
@@ -16,35 +15,34 @@ Usage:
     python3 tools/check_hardware_ready.py --live-check
 
 --i2c-scan additionally flashes firmware/src/i2c_bus_scan_main.c (a
-permanent diagnostic target, not one of the pipeline stages) and reads
-its results back over SWD via OpenOCD. This automates the exact manual
-process used to debug Phase 1.5 Stage 4b: MPU6050/GY-521 stopped
-responding after repeated breadboard handling, and it took a long,
-mostly-manual SWD session (BUSY-bit checks, address/pin/peripheral
-swaps, a full 128-address scan cross-tested against a known-good LCD1602
-module) to prove the STM32 side was healthy and the sensor module itself
-was at fault -- see SESSION_LOG.md, August 2026. This
-flag exists so that process doesn't have to be reinvented by hand next
-time an I2C device goes quiet: it flashes the scanner, waits for it to
-finish, and reports which addresses (if any) ACKed, plus whether the bus
-was already stuck BUSY before the scan even started.
+permanent diagnostic target, not a bring-up step) and reads its results
+back over SWD via OpenOCD. This automates the exact manual process used
+when an MPU6050/GY-521 stopped responding after repeated breadboard
+handling: it took a long, mostly-manual SWD session (BUSY-bit checks,
+address/pin/peripheral swaps, a full 128-address scan cross-tested
+against a known-good LCD1602 module) to prove the STM32 side was healthy
+and the sensor module itself was at fault (SESSION_LOG.md, 08-17 to
+08-18). This flag exists so that process doesn't have to be reinvented
+by hand next time an I2C device goes quiet: it flashes the scanner,
+waits for it to finish, and reports which addresses (if any) ACKed, plus
+whether the bus was already stuck BUSY before the scan even started.
 
---live-check flashes the REAL Stage 6 firmware (phase3_control_loop, not
+--live-check flashes the product firmware (phase3_control_loop, not
 the scanner) and checks the actual thing the MuJoCo bridge depends on:
 both MPU6050 wake-up writes succeeding (g_wake_result_shoulder/elbow via
 `mdw`), and a few live seconds of real UART output actually containing
 non-default, changing shoulder_pitch/shoulder_roll values, with reads
-completing on both IMUs -- not
-just "the address ACKed" (--i2c-scan) or "the port opens" (the basic
-checks), which both passed multiple times during Stage 6 bring-up while
-the arm was still completely frozen in the MuJoCo viewer, either because
-the I2C bus was stuck in a way that only shows up once the real control
-loop is running, or because of an unrelated bug (a zero-offset/clamp
-mismatch between the real sensors' absolute mounting angle and the
-simulated joint ranges) that no I2C-level check could ever catch. This
-flag automates the exact multi-step manual sequence (reflash, `mdw` the
-wake results, capture and parse raw serial lines) that kept getting
-re-typed by hand during that debugging session.
+completing on both IMUs -- not just "the address ACKed" (--i2c-scan) or
+"the port opens" (the basic checks), which both passed multiple times
+during phase3_control_loop's bring-up while the arm was still completely
+frozen in the MuJoCo viewer, either because the I2C bus was stuck in a
+way that only shows up once the real control loop is running, or because
+of an unrelated bug (a zero-offset/clamp mismatch between the real
+sensors' absolute mounting angle and the simulated joint ranges) that no
+I2C-level check could ever catch. This flag automates the exact
+multi-step manual sequence (reflash, `mdw` the wake results, capture and
+parse raw serial lines) that kept getting re-typed by hand during that
+debugging session.
 """
 import argparse
 import glob
@@ -115,12 +113,11 @@ def check_serial_port():
     except ImportError:
         return False, port, "pyserial not installed (pip3 install pyserial)"
     try:
-        # 115200 matches phase3_control_loop_main.cpp's Stage 6 USART2 baud
-        # (bumped from 9600 to sustain 100Hz of the dual-IMU output line --
-        # see that file's usart2_init() comment). Opening at the "wrong"
-        # baud wouldn't actually fail this check either way (baud is a
-        # local config, not negotiated with the device), but keep it
-        # matching the firmware currently being brought up.
+        # 115200 matches phase3_control_loop's USART2 rate (usart2_init() in
+        # firmware/src/phase3/host_link.hpp). Opening at the "wrong" baud
+        # wouldn't actually fail this check either way (baud is a local
+        # config, not negotiated with the device), but keep it matching the
+        # product firmware.
         ser = serial.Serial(port, 115200, timeout=1)
         ser.close()
         return True, port, None
@@ -461,7 +458,7 @@ def check_sensors(port, seconds=3.0):
 
 
 def run_live_check(port: str) -> bool:
-    print(f"\n--- Live Stage 6 check (flashes firmware/src/{LIVE_TARGET}_main.cpp) ---")
+    print(f"\n--- Live check (flashes firmware/src/{LIVE_TARGET}_main.cpp) ---")
     if not BUILD_DIR.exists():
         print(f"[FAIL] {BUILD_DIR} does not exist -- run cmake configure first")
         return False
@@ -617,10 +614,10 @@ def run_live_check(port: str) -> bool:
     # shoulder IMU alone (unlike `elbow`, see DIAG_LINE_RE's comment above), so a
     # stuck/never-initialized filter reading exactly 0.0 with zero variance
     # forever is still a meaningful, real signal here -- that was the exact
-    # symptom that cost the most debugging time during Stage 6 bring-up
-    # (data WAS flowing at 100Hz, tick WAS advancing, but shoulder_pitch/
-    # roll were frozen at precisely 0.000000, meaning the I2C reads behind
-    # them were silently never completing even once since boot).
+    # symptom that cost the most debugging time during phase3_control_loop's
+    # bring-up (data WAS flowing at 100Hz, tick WAS advancing, but
+    # shoulder_pitch/roll were frozen at precisely 0.000000, meaning the I2C
+    # reads behind them were silently never completing even once since boot).
     data_ok = True
     for field in ("shoulder_pitch", "shoulder_roll"):
         values = [s[field] for s in samples]
@@ -665,7 +662,7 @@ def run_live_check(port: str) -> bool:
             "\nA frozen shoulder_pitch/roll field, or an IMU showing 0 completions above, "
             "means that IMU's reads have never completed successfully since boot, even "
             "though the port is open and other fields are updating -- re-check that "
-            "specific sensor's wiring (see SESSION_LOG.md's Stage 6), not the STM32 side, which the "
+            "specific sensor's wiring, not the STM32 side, which the "
             "above wake/tick checks already confirmed is healthy."
         )
 

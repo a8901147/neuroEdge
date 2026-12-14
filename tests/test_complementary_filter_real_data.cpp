@@ -32,8 +32,7 @@
 // reading across multiple EMG-rate rows; running the filter at that finer
 // rate is a reasonable stand-in for running at the IMU's native ~50Hz (the
 // physical integral of a piecewise-constant gyro rate is the same either
-// way) and is also what real Phase 3 firmware would do -- see README's
-// "Real-dataset compatibility" section.
+// way).
 //
 // Recording duration isn't stored per-sample in this dataset's JSON, only
 // documented as "approximately five seconds" in the source paper -- dt is

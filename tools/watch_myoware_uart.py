@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Live terminal view of MyoWare UART output -- recognizes two firmware
-stages' formats and auto-detects which one is running:
+"""Live terminal view of MyoWare UART output -- recognizes two bring-up
+firmwares' formats and auto-detects which one is running:
 
-  firmware/src/timer_adc_1khz_main.c (Stage 3c/3d), one line per ~1000
+  firmware/src/timer_adc_1khz_main.c, one line per ~1000
   ADC samples (~once/second at the hardware-timed 1kHz rate):
 
     samples=<count> min=<0-4095> max=<0-4095>
 
-  firmware/src/emg_grip_control_main.cpp (Stage 5a), same ~1s cadence
+  firmware/src/emg_grip_control_main.cpp, same ~1s cadence
   plus an immediate line the instant GripStateMachine actually flips
   state (not just periodic):
 

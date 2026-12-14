@@ -6,8 +6,8 @@
 // newlib's syscall stubs (_write, _exit, _kill, ...) just to print an
 // error message is exactly the kind of libc surface area this project
 // avoids on target. A fast LED blink is the target-side equivalent of
-// "abort and make it loud" -- distinguishable by eye from Stage 0's slow
-// ~1Hz blink.
+// "abort and make it loud" -- distinguishable by eye from the blink
+// target's slow ~1Hz blink.
 //
 // There is no real heap backing this (no _sbrk, no newlib malloc
 // configured) -- on this firmware there is categorically no legitimate
@@ -39,7 +39,7 @@ constexpr unsigned kLedPin = 13u;
     while (true) {
         GPIOC->ODR ^= (1u << kLedPin);
         for (uint32_t i = 0; i < 50000u; ++i) {
-            __asm__ volatile("nop"); // ~16x faster toggle than Stage 0's blink -- visually distinct
+            __asm__ volatile("nop"); // ~16x faster toggle than the blink target's -- visually distinct
         }
     }
 }

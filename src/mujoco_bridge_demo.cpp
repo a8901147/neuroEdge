@@ -1,34 +1,26 @@
-// Phase 2, iteration 2: host-side CSV replay for the MuJoCo G1 scene. NOT the current control logic (2026-10-09): it
-// drives the shoulder from ComplementaryFilter roll/pitch and uses a single grip threshold without the EMA, whereas the
-// live system decodes the raw gravity vector and uses two thresholds. Originally modelled on the firmware loop
-// (firmware/src/phase3_control_loop_main.cpp), replaying a CSV instead of
-// real ADC/I2C hardware, emitting one line per sample to stdout for
-// tools/mujoco_bridge/run_demo.py to drive a MuJoCo whole-arm+hand
-// simulation (tools/mujoco_bridge/arm_hand_scene.xml).
+// Host-side CSV replay for the MuJoCo whole-arm + hand scene (tools/mujoco_bridge/arm_hand_scene.xml): replays a CSV
+// instead of real ADC/I2C hardware and prints one line per sample to stdout, read by tools/mujoco_bridge/run_demo.py
+// and tools/mujoco_bridge/test_imu_to_mujoco.py. Compared with the firmware loop
+// (firmware/src/phase3_control_loop_main.cpp):
+//   - shoulder_pitch= / shoulder_roll= are ComplementaryFilter pitch/roll with the firmware's axis remap, as in the
+//     firmware's tick line, where they are diagnostics only. run_demo.py drives the model's shoulder from them: older
+//     control logic than the firmware's and the live path's (tools/mujoco_bridge/run_demo_live.py), which decode the
+//     raw gravity vector.
+//   - The grip uses one threshold on the unsmoothed EMG, also older: the firmware smooths the EMG (EMA) first and
+//     takes a separate release threshold when the host sends one.
+//   - elbow= uses the firmware's formula, the angle between the two IMUs' gravity vectors.
+//   - pitch_equiv= / roll_equiv= decode the raw shoulder vector with tilt_azimuth.hpp's oblique_decompose_scaled, the
+//     same math as the live path (tools/mujoco_bridge/run_demo_live.py); only test_imu_to_mujoco.py reads them.
 //
-// Deliberately bypasses include/edgeneuro/pipeline.hpp's EdgeNeuro<>/
-// Pipeline/LdaClassifier path (used by src/main.cpp and src/gui_demo.cpp) --
-// that's the Phase 1 engine-generality demo, not the real product's control
-// logic. PRD.md §3 (system architecture) explains
-// why the real device uses a GripStateMachine (EMG) and continuous IMU tracking
-// instead (this file's IMU part predates the raw-gravity-vector decode): window-based classification
-// has 200ms-class latency, wrong for continuous orientation tracking or
-// low-latency grip transitions. This demo shows that split (no classifier) in
-// simulation, with the older IMU decode noted above.
+// Deliberately bypasses include/edgeneuro/pipeline.hpp's EdgeNeuro<> and its LdaClassifier (used by src/main.cpp and
+// src/gui_demo.cpp): PRD.md §3 (system architecture) explains why the device uses a GripStateMachine for EMG and
+// continuous IMU tracking instead -- window-based classification has 200ms-class latency, wrong for continuous
+// orientation tracking or low-latency grip transitions.
 //
-// Iteration 2 extends iteration 1's single-IMU/wrist-only demo to a full
-// shoulder+elbow reach, matching the confirmed real Phase 3 sensor budget of
-// 2 MPU6050 IMUs (upper arm + forearm) + 1 MyoWare EMG (PRD.md §3-4)
-// -- see PRD.md §5 for the sensor-to-DOF mapping and
-// its explicit yaw-unobservable (no magnetometer) limitation. This fully
-// replaces iteration 1's behavior in this file (not kept side-by-side): the
-// old wearable_1emg_6imu.csv 6-channel format is superseded here by
-// wearable_1emg_12imu.csv's 12-channel format, though the old CSV/binary
-// pairing still exists for src/main.cpp/tests.
-//
-// CsvSignalProvider is reused purely as the CSV-iteration mechanism (already
-// correct/tested) -- samples are fed directly into GripStateMachine/
-// ComplementaryFilter, never into Pipeline/EdgeNeuro<>.
+// The default CSV, data/wearable_1emg_12imu.csv (tools/generate_sample_data.py), has the device's sensor layout: two
+// 6-axis IMUs (upper arm + forearm) and one EMG channel (PRD.md §4). src/main.cpp, src/gui_demo.cpp and
+// tests/test_integration.cpp use the 6-axis wearable_1emg_6imu.csv instead. CsvSignalProvider only iterates the CSV:
+// samples go straight into GripStateMachine, ComplementaryFilter and the raw-vector decode, never into EdgeNeuro<>.
 
 #include <algorithm>
 #include <array>
@@ -62,9 +54,9 @@ constexpr float kDt = 0.001f;             // 1kHz stream rate, same convention a
 constexpr float kGripThreshold = 0.15f;
 constexpr float kOnDuration = 0.1f;
 constexpr float kOffDuration = 0.1f;
-// Slower than iteration 1's wrist-only demo (was 5.0): a fast grip-close
-// slammed the simulated fingers into the grasp object hard enough to launch
-// it off its pedestal -- verified by directly stepping the MuJoCo model.
+// Slow on purpose: at 5.0 a fast grip-close slammed the simulated fingers
+// into the grasp object hard enough to launch it off its pedestal --
+// verified by directly stepping the MuJoCo model.
 constexpr float kSlewRate = 1.5f;
 
 // Real shoulder calibration basis (REST/FORWARD_RAISE/ABDUCTION_LEFT unit
@@ -127,8 +119,9 @@ int main(int argc, char** argv) {
         ++tick;
 
         // imu[0..5] = upper-arm IMU [ax,ay,az,gx,gy,gz], imu[6..11] =
-        // forearm IMU, same per-IMU order as iteration 1 -- CsvSignalProvider's
-        // column-order contract, confirmed against src/main.cpp's own comment.
+        // forearm IMU in the same order, as data/wearable_1emg_12imu.csv's
+        // header row lists them (imu1_ax..imu1_gz, imu2_ax..imu2_gz);
+        // CsvSignalProvider keeps the file's column order.
         const float shoulder_raw_ax = sample.imu[0];
         const float shoulder_raw_ay = sample.imu[1];
         const float shoulder_raw_az = sample.imu[2];

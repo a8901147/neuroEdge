@@ -1,11 +1,10 @@
-"""Phase 2, iteration 2: drive a MuJoCo whole-arm + hand simulation from a CSV
-fixture replayed by src/mujoco_bridge_demo.cpp, with no hardware. It uses an OLDER
+"""Drive a MuJoCo whole-arm + hand simulation from a CSV fixture replayed by
+src/mujoco_bridge_demo.cpp, with no hardware. It uses an OLDER
 host-side version of the logic (GripStateMachine with one threshold + ComplementaryFilter
 shoulder roll/pitch + SlewRateLimiter), not the live algorithm in run_demo_live.py. The arm reaches for and
 grasps a physical object on tools/mujoco_bridge/arm_hand_scene.xml's pedestal
 -- a real contact-based pickup, not just finger curl overlapping a mesh.
-Sensor count matches the confirmed real Phase 3 hardware budget (2x MPU6050 +
-1x MyoWare, PRD.md §4).
+Same sensors as the device (2x MPU6050 + 1x MyoWare, PRD.md §4).
 
 Must run as `mjpython run_demo.py`, not plain `python3` -- launch_passive
 raises RuntimeError under plain CPython on macOS.

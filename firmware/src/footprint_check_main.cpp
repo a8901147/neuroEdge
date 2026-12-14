@@ -1,10 +1,9 @@
-// Stage 1: compiles the REAL Phase 1 engine (include/edgeneuro/) for
-// STM32F401, unmodified -- proves the "zero modification" claim in
-// PRD.md is actually true, not aspirational. No CsvSignalProvider
-// (needs a filesystem the MCU doesn't have); a minimal stub Provider
-// stands in, matching the shape the real Stm32AdcProvider will have.
+// footprint_check: compiles the real engine (include/edgeneuro/) for
+// STM32F401, unmodified -- proves the engine needs no changes to build for
+// the target. No CsvSignalProvider (needs a filesystem the MCU doesn't
+// have); a minimal stub provider stands in (StubProvider below).
 //
-// This binary doesn't need to run correctly to answer Stage 1's question
+// This binary doesn't need to run correctly to answer its question
 // (Flash/SRAM footprint, via `arm-none-eabi-size` on the .elf) -- but the
 // tick() loop's result still drives the LED so the optimizer can't prove
 // the engine's output is unused and strip it out, which would make the
@@ -30,9 +29,9 @@ constexpr std::size_t kWindow = 50;
 constexpr std::size_t kNumFeatures = kEmgChannels + kImuChannels;
 constexpr std::size_t kNumClasses = 2;
 
-// Stand-in for Stm32AdcProvider (not written yet -- that's full Phase 3).
-// Satisfies the same SignalProvider concept the real ADC/DMA-backed
-// provider will, so swapping this out later touches nothing downstream.
+// Stand-in signal provider: meets the SignalProvider concept
+// (concepts.hpp) with constant samples, so EdgeNeuro<> builds around it
+// unmodified.
 struct StubProvider {
     using SampleT = edgeneuro::Sample<float, kEmgChannels, kImuChannels>;
     bool next(SampleT& out) noexcept {

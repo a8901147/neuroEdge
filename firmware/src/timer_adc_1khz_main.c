@@ -1,7 +1,7 @@
-// Stage 3c/3d: TIM2 drives ADC1 channel 0 (PA0) at a hardware-timed 1kHz
-// rate via TRGO -> EXTSEL, answering unknown #3 for real (Stage 3a/3b only
-// proved UART and ADC work in isolation; this is the first time Timer and
-// ADC are combined, which is what "1kHz sampling" actually means). No
+// timer_adc_1khz: TIM2 drives ADC1 channel 0 (PA0) at a hardware-timed 1kHz
+// rate via TRGO -> EXTSEL (uart_hello_main.c and adc_hello_main.c test the
+// UART and the ADC in isolation; this target combines Timer and ADC, which
+// is what "1kHz sampling" actually means). No
 // software polling loop decides when to sample -- TIM2's update event
 // triggers each ADC1 conversion directly in hardware, so the sample rate
 // only depends on the Timer's PSC/ARR configuration, not on how fast the
@@ -15,13 +15,13 @@
 //   - TIM2CLK: "if the APB prescaler division factor is 1, TIMxCLK = HCLK.
 //     Otherwise, TIMxCLK = 2xPCLKx" (RM0368 6.2, Figure 12 note). This
 //     project's clock is unconfigured (default reset state, APB1
-//     prescaler = 1, same 16MHz HSI as every other stage so far), so
+//     prescaler = 1, same 16MHz HSI as every other target here), so
 //     TIM2CLK = HCLK = 16MHz exactly -- no x2 multiplier applies.
 //   - Update event rate = TIM2CLK / ((PSC+1) x (ARR+1)) (RM0368 13.3.1).
 //     For exactly 1000 Hz at 16MHz: (PSC+1) x (ARR+1) = 16000. Chose
 //     PSC=15 (PSC+1=16), ARR=999 (ARR+1=1000) -> 16 x 1000 = 16000,
 //     giving an EXACT integer division (no fractional rounding error,
-//     unlike Stage 3a's UART baud rate) -- accuracy is limited only by
+//     unlike uart_hello_main.c's UART baud rate) -- accuracy is limited only by
 //     the HSI oscillator's own (uncalibrated, ~1%) tolerance, not by this
 //     divider math.
 //   - TIM_CR2 bits[6:4] = MMS, 010 = "Update" event selected as TRGO
@@ -35,10 +35,10 @@
 //     same register page as EXTEN -- this exact encoding table is what's
 //     being relied on here, not general STM32 knowledge).
 //   - ADC_SR bit 1 = EOC; reading ADC_DR clears it (RM0368 11.12.1,
-//     reused from Stage 3b).
+//     reused from adc_hello_main.c).
 // All register field macros (RCC_APB1ENR_TIM2EN, TIM_CR2_MMS_1,
 // ADC_CR2_EXTEN_0, etc.) confirmed present in the CMSIS device header
-// already used by every prior stage, not assumed.
+// already used by every other target here, not assumed.
 
 #include "stm32f4xx.h"
 
@@ -114,7 +114,7 @@ static void adc1_init_timer_triggered(void) {
     ADC1->SQR3 &= ~ADC_SQR3_SQ1; // channel 0 (PA0 = ADC1_IN0)
 
     ADC1->CR2 |= ADC_CR2_ADON; // power up, wait for stabilization
-    delay(10000u);             // rough margin, not calibrated -- same style as Stage 3b
+    delay(10000u);             // rough margin, not calibrated -- same style as adc_hello_main.c
 
     // EXTEN=01 (rising edge), EXTSEL=0110 (Timer 2 TRGO event). No SWSTART,
     // no CONT -- each TRGO pulse triggers exactly one conversion.
@@ -125,7 +125,7 @@ static void adc1_init_timer_triggered(void) {
 int main(void) {
     RCC->AHB1ENR |= RCC_AHB1ENR_GPIOCEN;
     GPIOC->MODER &= ~(3u << (LED_PIN * 2u));
-    GPIOC->MODER |= (1u << (LED_PIN * 2u)); // general purpose output, same as Stage 0
+    GPIOC->MODER |= (1u << (LED_PIN * 2u)); // general purpose output, same as main.c
 
     usart2_init();
     gpioa_pa0_analog();

@@ -1,13 +1,13 @@
-// Stage 2: answers Phase 1.5's unknown #1 -- does NoHeapGuard actually
-// stay at malloc_count == 0 on real ARM GCC-compiled code running on the
-// actual target, not just on Host? Same Engine/tick() shape as Stage 1's
-// footprint_check_main.cpp, but now the loop runs inside an armed
+// heap_guard_check: does NoHeapGuard actually stay at malloc_count == 0 on
+// real ARM GCC-compiled code running on the actual target, not just on the
+// host? Same Engine/tick() shape as footprint_check_main.cpp, but here the
+// loop runs inside an armed
 // NoHeapGuard scope (matching the exact pattern used in
 // tests/test_pipeline.cpp and tests/test_real_data_integration.cpp on
 // Host), for many iterations.
 //
-// LED signals (distinguishable by eye, no UART needed yet):
-//   slow blink forever  -> unreachable in this build (Stage 0 pattern, for reference)
+// LED signals (distinguishable by eye, no UART needed):
+//   slow blink forever  -> unreachable in this build (the blink target's pattern, for reference)
 //   solid ON forever    -> PASS: loop finished, zero allocations detected
 //   fast blink forever  -> FAIL: NoHeapGuard caught a real allocation
 //                          (signal_violation_and_halt() in no_heap_guard_target.cpp)
@@ -34,7 +34,7 @@ constexpr std::size_t kNumFeatures = kEmgChannels + kImuChannels;
 constexpr std::size_t kNumClasses = 2;
 constexpr unsigned kLedPin = 13u;
 
-// Same stand-in as Stage 1 -- see footprint_check_main.cpp.
+// Same stand-in as footprint_check_main.cpp's.
 struct StubProvider {
     using SampleT = edgeneuro::Sample<float, kEmgChannels, kImuChannels>;
     bool next(SampleT& out) noexcept {

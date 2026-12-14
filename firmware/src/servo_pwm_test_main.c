@@ -1,24 +1,25 @@
-// Stage 7a (Phase 4 bring-up): generates 50Hz hobby-servo PWM on PA6
-// (TIM3_CH1) and sweeps the pulse width between 1ms and 2ms so a single
-// SG90 wired up as a standalone bring-up test can be visually confirmed to
-// sweep end-to-end, before any of this is wired into the real Phase 3
-// control loop. PA6 was picked because it is free: PA0 is EMG ADC,
-// PA2/PA3 are USART2, PB6/PB7 are I2C1 (both IMUs), PC13 is the LED --
-// see phase3_control_loop_main.cpp. TIM3 (not TIM2) was picked specifically
-// so this doesn't collide with TIM2's existing 1kHz ADC-trigger TRGO
-// config from Stage 3c/3d.
+// servo_pwm_test: generates 50Hz hobby-servo PWM on PA6 (TIM3_CH1) and
+// sweeps the pulse width between SERVO_PULSE_MIN_US and SERVO_PULSE_MAX_US
+// (450-2500us, below) so a single servo, wired up on its own, can be seen
+// to sweep end to end. A standalone test: the product firmware's servo
+// outputs are in phase3/servo_pwm.hpp. PA6 was picked because it is free:
+// PA0 is EMG ADC, PA2/PA3 are USART2, PB6/PB7 are I2C1 (both IMUs), PC13 is
+// the LED -- see the Pin map in firmware/README.md. TIM3 (not TIM2) was picked
+// specifically so this doesn't collide with TIM2's 1kHz ADC-trigger TRGO
+// config (timer_adc_1khz_main.c; the product firmware samples EMG the same
+// way).
 //
 // Register values verified against the official STM32F401 reference
 // manual (RM0368 Rev 5) and the CMSIS device header already used by every
-// prior stage (firmware/build/_deps/cmsis_device_f4-src), not guessed:
+// other target here (firmware/build/_deps/cmsis_device_f4-src), not guessed:
 //   - RCC_APB1ENR bit 1 = TIM3EN (confirmed directly from the vendored
 //     stm32f401xc.h's RCC_APB1ENR_TIM3EN_Pos = 1U, same register as
-//     Stage 3c/3d's TIM2EN at bit 0).
-//   - TIM3CLK = HCLK = 16MHz, same reasoning as Stage 3c/3d (APB1
+//     timer_adc_1khz_main.c's TIM2EN at bit 0).
+//   - TIM3CLK = HCLK = 16MHz, same reasoning as timer_adc_1khz_main.c (APB1
 //     prescaler is at its reset value of 1, so no x2 multiplier applies).
 //   - PWM period = (PSC+1) x (ARR+1) / TIM3CLK (RM0368 13.3.1, same
-//     formula Stage 3c/3d used for its 1kHz ADC trigger). For an exact
-//     50Hz (20ms) period with 1us-resolution pulse widths: PSC=15
+//     formula timer_adc_1khz_main.c uses for its 1kHz ADC trigger). For
+//     an exact 50Hz (20ms) period with 1us-resolution pulse widths: PSC=15
 //     (PSC+1=16 -> 16MHz/16 = 1MHz, 1 tick = 1us), ARR=19999
 //     (ARR+1=20000 ticks x 1us = 20ms = 50Hz exactly).
 //   - TIMx_CCMR1 bits[6:4] = OC1M, 110 = "PWM mode 1" (RM0368 13.4.7):
@@ -35,7 +36,7 @@
 //   - TIMx_CCER bit 0 = CC1E, capture/compare 1 output enable (RM0368
 //     13.4.9) -- routes OC1REF out to the actual PA6 pin.
 //   - TIMx_CR1 bit 0 = CEN, counter enable (RM0368 13.4.1), same bit
-//     Stage 3c/3d already relies on for TIM2.
+//     timer_adc_1khz_main.c relies on for TIM2.
 //   - PA6 = TIM3_CH1 via AF2: NOT verified against the raw datasheet
 //     Table 9 PDF directly (that fetch timed out both times it was
 //     tried) -- verified instead via ST's own published HAL macro

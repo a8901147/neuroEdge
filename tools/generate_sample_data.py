@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Generates synthetic CSV fixtures for EdgeNeuro Phase 1.
+"""Generates three synthetic sensor-data fixtures in data/:
+wearable_1emg_6imu.csv, wearable_1emg_12imu.csv and hd_semg_32ch.csv.
 
 These are NOT real Ninapro recordings — Ninapro requires a data-use
 agreement and is too large to vendor into the repo. This script produces
@@ -39,25 +40,28 @@ def wearable_fusion_csv(path: str, num_samples: int = 2000, fs_hz: float = 1000.
 def wearable_arm_fusion_csv(path: str, num_samples: int = 2000, fs_hz: float = 1000.0) -> None:
     """1-ch EMG + 2x 6-axis IMU (upper arm, forearm), 1kHz.
 
-    Phase 2 iteration 2 fixture: whole-arm reach (shoulder pitch+roll from
-    IMU#1, elbow flexion from IMU#2 relative to IMU#1) + EMG-driven grasp.
-    Matches the confirmed real Phase 3 sensor budget (2x MPU6050, one per
-    limb segment -- see PRD.md §5).
+    Fixture for src/mujoco_bridge_demo.cpp: whole-arm reach (shoulder
+    pitch+roll from IMU#1, elbow flexion from IMU#2 relative to IMU#1) +
+    EMG-driven grasp. Same sensors as the device (2x MPU6050, one per arm
+    segment -- see PRD.md §4).
 
     The forearm IMU's simulated orientation is built as the upper-arm's
     orientation PLUS a separately-varying elbow-bend term (not an
-    independent random signal), so the C++ bridge's relative-pitch elbow
-    math (forearm_pitch - shoulder_pitch) corresponds to a physically
-    coherent motion instead of two unrelated angles. The reach/elbow-bend
-    envelope reuses the same 0.8s alternation block boundaries as the EMG
-    burst schedule, so the grip-closing window and the arm's
-    extended-reach phase are synchronized by construction.
+    independent random signal), so the angle between the two IMUs' gravity
+    vectors, which src/mujoco_bridge_demo.cpp prints as elbow=, follows a
+    physically coherent motion instead of two unrelated angles. The
+    reach/elbow-bend envelope reuses the same 0.8s alternation block
+    boundaries as the EMG burst schedule, so the grip-closing window and
+    the arm's extended-reach phase are synchronized by construction.
 
-    ax/ay/az per IMU are generated as the algebraic inverse of
-    ComplementaryFilter's own atan2-based accel_roll_angle/accel_pitch_angle
-    (ax=-g*sin(pitch), ay=g*cos(pitch)*sin(roll), az=g*cos(pitch)*cos(roll)),
-    so the signal round-trips through the real filter back to the intended
-    angle rather than approximating it.
+    ax/ay/az per IMU are generated from the intended angles as
+    ax=-g*sin(pitch), ay=g*cos(pitch)*sin(roll), az=g*cos(pitch)*cos(roll),
+    plus Gaussian noise. ComplementaryFilter's accel_roll_angle,
+    atan2(ay, az), recovers the intended roll up to that noise; its
+    accel_pitch_angle, atan2(-ax, az), ignores ay, so the pitch it returns
+    also depends on roll. Like the firmware, src/mujoco_bridge_demo.cpp
+    remaps the shoulder IMU's axes before filtering, so the
+    shoulder_pitch=/shoulder_roll= it prints are not the intended angles.
 
     Shoulder-pitch/elbow-bend REST/REACH values and the asymmetric rise/fall
     timing below were tuned by directly stepping the target MuJoCo arm+hand

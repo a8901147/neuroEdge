@@ -19,19 +19,17 @@ namespace edgeneuro {
 // (that concept is a per-channel scalar process(value)->value transform).
 // Orientation fusion is inherently cross-channel -- it needs accel x/y/z
 // and gyro rate together, plus a time step -- so it lives as a standalone
-// component rather than one of Pipeline's per-channel EmgFilterT/ImuFilterT
-// slots.
+// component rather than one of EdgeNeuro<>'s per-channel
+// EmgFilterT/ImuFilterT slots (pipeline.hpp).
 //
-// It also never will go through Pipeline's ImuFilterT slot, by design, not
-// just for lack of a concept match: Pipeline's window/feature/classify path
-// only produces a result once every WindowSize samples (e.g. 200ms at
+// It is not meant for the ImuFilterT slot either, by design, not just for
+// lack of a concept match: EdgeNeuro<>'s window/feature/classify path only
+// produces a result once every WindowSize samples (e.g. 200ms at
 // WindowSize=200 @ 1kHz), which is fine for EMG's "did the wearer hold a
 // contraction long enough" decision but far too laggy for orientation
 // control that's supposed to track the wearer's real arm continuously (see
-// PRD.md §3, system architecture). The intended
-// caller reads a sensor, calls update() once per fresh reading, and feeds
-// roll()/pitch() straight to an actuator setpoint -- bypassing Pipeline
-// entirely, not feeding into it.
+// PRD.md §3, system architecture). Callers read a sensor and call update()
+// once per fresh reading, outside EdgeNeuro<>.
 //
 // No magnetometer input, so yaw is not observable from this filter alone --
 // only roll and pitch are estimated. This matches the MPU6050 (accelerometer
@@ -62,13 +60,12 @@ public:
     // accel_x/y/z: accelerometer reading (the gravity vector, when the
     // sensor isn't also undergoing significant linear acceleration).
     // Uses the constructor's fixed dt_ -- only correct when update() is
-    // actually called at that exact fixed interval. Stage 5b's combined
-    // EMG+IMU loop calls update() whenever a non-blocking I2C read
-    // happens to complete, which isn't fixed-interval (varies ~2-4 EMG
-    // ticks depending on bus timing) -- that caller must use the
-    // dt-overload below instead, or every gyro integration step would be
-    // silently wrong by whatever factor the real interval differs from
-    // dt_.
+    // actually called at that exact fixed interval. The product firmware
+    // (phase3_control_loop_main.cpp) calls update() whenever a non-blocking
+    // I2C read completes, which isn't fixed-interval (it depends on bus
+    // timing), so it uses the dt-overload below; with this one, every gyro
+    // integration step would be silently wrong by whatever factor the real
+    // interval differs from dt_.
     void update(ValueType gyro_x, ValueType gyro_y, ValueType accel_x, ValueType accel_y, ValueType accel_z) noexcept {
         update(gyro_x, gyro_y, accel_x, accel_y, accel_z, dt_);
     }

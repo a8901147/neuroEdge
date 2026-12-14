@@ -56,10 +56,10 @@ TEST_CASE("ComplementaryFilter with alpha=1 is pure gyro integration", "[fusion]
 }
 
 TEST_CASE("ComplementaryFilter's per-call dt overload uses the passed dt, not the constructor's", "[fusion]") {
-    // Stage 5b's combined EMG+IMU loop calls update() at an irregular
-    // cadence (whenever a non-blocking I2C read happens to finish), so it
-    // must be able to override dt per call -- constructed with a dt that,
-    // if silently used instead, would give a visibly different answer.
+    // The product firmware calls update() at an irregular cadence (whenever
+    // a non-blocking I2C read finishes), so it must be able to override dt
+    // per call -- constructed with a dt that, if silently used instead,
+    // would give a visibly different answer.
     constexpr float kRate = 1.0f;
     constexpr float kWrongDt = 0.1f;
     constexpr float kRealDt = 0.5f;
