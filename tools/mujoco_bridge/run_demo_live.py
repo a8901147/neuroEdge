@@ -1,25 +1,24 @@
-"""Phase 2 / Stage 6: drive the same MuJoCo whole-arm + hand simulation as
-run_demo.py, but from REAL hardware instead of a CSV replay -- the actual
-point of this project, not the CSV-replay prototype. Reads decoded
-grip/shoulder/elbow state live over USART2 from the STM32 (via a USB-to-TTL
-adapter -- FT232RL by default, see autodetect_port()), streamed by
-firmware/src/phase3_control_loop_main.cpp's Stage 6 dual-MPU6050 + EMG loop.
+"""Drive the same MuJoCo whole-arm + hand simulation as run_demo.py, but
+from REAL hardware instead of a CSV replay -- the actual point of this
+project, not the CSV-replay prototype. Reads the tick lines that
+firmware/src/phase3_control_loop_main.cpp's dual-MPU6050 + EMG loop streams
+over USART2 from the STM32 (via a USB-to-TTL adapter -- FT232RL by default,
+see autodetect_port()).
 
 A separate script from run_demo.py, not a --serial flag on it: a live
 serial port and a CSV-replaying subprocess have different lifecycle/error
 semantics (no "finished" sentinel here -- the stream just keeps going until
-you stop it), and this keeps the already-working CSV-replay prototype
-untouched. The MuJoCo model/actuator wiring, LatestSample class, and
-LINE_RE regex are shared verbatim with run_demo.py, since the firmware's
-output line format matches the CSV-replay binary's exactly on purpose.
+you stop it), and this keeps the CSV-replay prototype untouched. LINE_RE is
+the same pattern as run_demo.py's: the firmware's tick line starts with the
+same fields as the CSV-replay binary's output, on purpose.
 
 IMPORTANT baud mismatch vs. other tools in this repo: tools/watch_myoware_uart.py
-defaults to 9600 baud (matches earlier, simpler firmware stages). This
-script defaults to 115200 baud, matching phase3_control_loop_main.cpp's
-Stage 6 USART2 config (bumped from 9600 specifically to sustain 100Hz of the
-new, longer dual-IMU output line -- see that file's usart2_init() comment).
-Don't reuse watch_myoware_uart.py's baud default here, and don't reuse this
-script's baud default against older/simpler firmware stages.
+defaults to 9600 baud, the rate of the bring-up firmware it reads
+(timer_adc_1khz, emg_grip_control). This script defaults to 115200 baud,
+phase3_control_loop's USART2 rate (usart2_init() in
+firmware/src/phase3/host_link.hpp). Don't reuse watch_myoware_uart.py's baud
+default here, and don't use this script's baud default against those
+bring-up firmwares.
 
 Usage:
     python3 -m pip install -r tools/mujoco_bridge/requirements.txt
@@ -247,9 +246,9 @@ ELBOW_ACTUATOR = "left_elbow_joint"
 ELBOW_OFFSET = 1.28
 ELBOW_RANGE = (-1.0472, 1.28)
 
-# Identical to run_demo.py's LINE_RE -- the firmware's Stage 6 output line
-# format is deliberately matched to the CSV-replay binary's, so this same
-# pattern parses either source.
+# Identical to run_demo.py's LINE_RE -- the firmware's tick line starts with
+# the same fields as the CSV-replay binary's output, on purpose, so this
+# same pattern parses either source.
 LINE_RE = re.compile(
     r"tick=(?P<tick>\d+) grip=(?P<grip>[-\d.eE+]+) gripping=(?P<gripping>\d) "
     r"shoulder_pitch=(?P<shoulder_pitch>[-\d.eE+]+) shoulder_roll=(?P<shoulder_roll>[-\d.eE+]+) "

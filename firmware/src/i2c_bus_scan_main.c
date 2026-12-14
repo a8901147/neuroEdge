@@ -1,11 +1,11 @@
 // I2C1 bus scanner -- a permanent diagnostic tool, not a one-off. Grew out
-// of Phase 1.5 Stage 4b: MPU6050/GY-521 stopped ACKing after repeated
-// breadboard handling, and the fastest way to tell "STM32 side broken" from
-// "connected device broken" turned out to be scanning the full 7-bit
-// address space with a device of known-good address (an LCD1602/PCF8574
-// backpack, address 0x27) rather than re-checking wiring by hand each time.
-// See SESSION_LOG.md, August 2026, for the full elimination process this
-// replaced.
+// of the complementary_filter_hello bring-up: an MPU6050/GY-521 stopped
+// ACKing after repeated breadboard handling, and the fastest way to tell
+// "STM32 side broken" from "connected device broken" turned out to be
+// scanning the full 7-bit address space with a device of known-good address
+// (an LCD1602/PCF8574 backpack, address 0x27) rather than re-checking
+// wiring by hand each time. SESSION_LOG.md (08-17 to 08-18) records the
+// outcome: two IMU modules were faulty, not the firmware.
 //
 // Reuses the I2C1 driver verified in i2c_mpu6050_hello_main.c (PB6=SCL,
 // PB7=SDA, AF4, 100kHz Sm mode, SWRST recovery on init -- see that file's

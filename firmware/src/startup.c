@@ -1,9 +1,10 @@
 // Minimal Cortex-M4 startup: vector table + reset handler. No CMSIS
 // startup file, no HAL — matches the project's "understand every byte in
-// the hot path" ethos, and keeps Stage 0 free of anything we can't
-// explain. Only NMI/HardFault/SysTick etc. and Reset are wired up; nothing
-// yet uses interrupts, so unimplemented vectors just spin in Default_Handler
-// if hardware ever calls one (a sign something's misconfigured, not real work).
+// the hot path" ethos, and keeps every firmware here free of anything we
+// can't explain. Only NMI/HardFault/SysTick etc. and Reset are wired up; no
+// firmware here enables an interrupt, so unimplemented vectors just spin in
+// Default_Handler if hardware ever calls one (a sign something's
+// misconfigured, not real work).
 
 #include <stdint.h>
 
@@ -44,9 +45,8 @@ void (* const g_pfnVectors[])(void) = {
     0, // reserved
     PendSV_Handler,
     SysTick_Handler,
-    // Peripheral IRQ vectors intentionally omitted for Stage 0 (blink only
-    // uses polling, no interrupts armed) -- Stage 3 (ADC/Timer/DMA) will
-    // extend this table.
+    // Peripheral IRQ vectors intentionally omitted: every firmware here
+    // polls, and none enables a peripheral interrupt.
 };
 
 void Reset_Handler(void) {
@@ -77,9 +77,8 @@ void Reset_Handler(void) {
     // Point the CPU at OUR vector table (g_pfnVectors, linked at Flash's
     // start per the linker script -- 0x08004000, after WeAct's HID
     // bootloader). Without this, SCB->VTOR is left wherever the bootloader
-    // set it (its own table at 0x08000000), so any interrupt/exception
-    // that fires after handoff -- SysTick, ADC, DMA, all still unused in
-    // Stage 0/1 but load-bearing from Stage 3 onward -- would look up the
+    // set it (its own table at 0x08000000), so any exception that fires
+    // after handoff (a HardFault, for example) would look up the
     // bootloader's handlers instead of ours.
     #define SCB_VTOR (*(volatile uint32_t *)0xE000ED08u)
     SCB_VTOR = (uint32_t)&g_pfnVectors;

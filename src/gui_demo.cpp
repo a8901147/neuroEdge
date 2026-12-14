@@ -98,7 +98,7 @@ int main(int argc, char** argv) {
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
     glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE); // required on macOS
 
-    GLFWwindow* window = glfwCreateWindow(1280, 720, "EdgeNeuro Phase 1 -- Turnkey Scientific Oscilloscope", nullptr, nullptr);
+    GLFWwindow* window = glfwCreateWindow(1280, 720, "EdgeNeuro -- Turnkey Scientific Oscilloscope", nullptr, nullptr);
     if (!window) {
         std::fprintf(stderr, "Failed to create GLFW window\n");
         glfwTerminate();
@@ -174,7 +174,7 @@ int main(int argc, char** argv) {
         ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
         ImGui::Begin("EdgeNeuro", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove);
 
-        ImGui::Text("EdgeNeuro Phase 1 -- Turnkey Scientific Oscilloscope");
+        ImGui::Text("EdgeNeuro -- Turnkey Scientific Oscilloscope");
         ImGui::Text("Mode: EdgeNeuro<1,6> wearable fusion (1x EMG + 6-axis IMU @ 1kHz)");
         ImGui::Separator();
 

@@ -1,10 +1,10 @@
-// Stage 7d (Phase 4 bring-up): 4-channel follow-up to servo_limit_finder
+// servo_limit_finder_4ch: 4-channel follow-up to servo_limit_finder
 // -- once all 4 servos are actually mounted on the assembled MEArm, each
 // joint's REAL usable range is capped by the linkage geometry, not just
-// the bare servo's own mechanical limit (see SESSION_LOG's 2026-09-21
-// entry: the single already-tested SG92R measured a 400-2550us range
-// bare, but community MeArm calibration data shows the assembled linkage
-// only allows roughly 90-100 degrees of real joint travel regardless).
+// the bare servo's own mechanical limit: the single already-tested servo
+// measured 400-2550us bare (servo_pwm_test_main.c), while the assembled
+// arm's measured ranges are narrower, e.g. shoulder 1200-2100us and elbow
+// 500-1850us (firmware/README.md's servo limits).
 // This tool lets each of the 4 mounted servos be limit-found in one
 // session instead of reflashing servo_limit_finder 4 times with the pin
 // hardcoded differently each time.

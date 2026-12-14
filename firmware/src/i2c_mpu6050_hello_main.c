@@ -1,8 +1,9 @@
-// Stage 4a: I2C1 (PB6=SCL, PB7=SDA) polled master driver, reading an
-// MPU6050/GY-521 IMU -- isolated bring-up before wiring the already
-// Host-tested ComplementaryFilter (include/edgeneuro/fusion/complementary_filter.hpp)
-// into a full firmware stage, same "one variable at a time" discipline as
-// Stage 3a (UART alone) / 3b (ADC alone) before 3c/3d combined them.
+// i2c_mpu6050_hello: I2C1 (PB6=SCL, PB7=SDA) polled master driver, reading
+// an MPU6050/GY-521 IMU on its own, without the host-tested
+// ComplementaryFilter (include/edgeneuro/fusion/complementary_filter.hpp)
+// that complementary_filter_hello_main.cpp adds -- the same "one variable at
+// a time" approach as uart_hello_main.c (the UART), adc_hello_main.c (adds
+// the ADC) and timer_adc_1khz_main.c (adds the TIM2 trigger).
 //
 // This checks WHO_AM_I first (must read the sensor's documented reset
 // value) and only proceeds to stream accel/gyro if that matches -- if
@@ -24,7 +25,7 @@
 //     implement it is). Internal pull-ups enabled too (GPIOx_PUPDR = 01)
 //     as a safety net alongside the GY-521 breakout's own pull-ups.
 //   - I2C_CR2 FREQ[5:0] = 16 (APB1 clock in MHz, same 16MHz HSI as every
-//     other stage) (RM0368 18.6.2).
+//     other target here) (RM0368 18.6.2).
 //   - I2C_CCR: Sm mode (F/S=0) 100kHz. CCR = TPCLK1-cycles for thigh=tlow
 //     = (1/100kHz)/2 / (1/16MHz) = 80 = 0x50 (RM0368 18.6.8, Sm mode
 //     formula: Thigh = Tlow = CCR * TPCLK1).
@@ -62,7 +63,7 @@
 //
 // All register field macros (RCC_AHB1ENR_GPIOBEN, I2C_CR1_PE,
 // I2C_SR1_SB, etc.) confirmed present in the same CMSIS device header
-// used by every prior stage.
+// used by every other target here.
 
 #include <math.h>
 #include "stm32f4xx.h"
@@ -84,7 +85,7 @@ static void delay(volatile uint32_t count) {
     }
 }
 
-// --- USART2 (reused, verified in Stage 3a) ---
+// --- USART2 (same as uart_hello_main.c) ---
 
 static void usart2_init(void) {
     RCC->AHB1ENR |= RCC_AHB1ENR_GPIOAEN;
@@ -394,6 +395,6 @@ int main(void) {
         } else {
             usart2_send_string("MPU6050 read FAILED\r\n");
         }
-        delay(1600000u); // rough ~1s-ish pacing, not calibrated -- same style as prior stages
+        delay(1600000u); // rough ~1s-ish pacing, not calibrated -- same style as adc_hello_main.c
     }
 }

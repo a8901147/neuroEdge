@@ -1,9 +1,9 @@
-// Simulates the Phase 3 hand-off this RingBuffer is actually built for:
-// one thread stands in for the STM32 Timer/DMA ISR (a fast, jittery
-// producer), another stands in for the main loop that runs the DSP
-// pipeline (a slower, independently-paced consumer). Run under the
-// `sanitize-tsan` preset to prove the lock-free SPSC protocol is free of
-// data races before any real hardware exists.
+// Simulates the producer/consumer hand-off this RingBuffer is built for:
+// one thread stands in for an interrupt handler (a fast, jittery
+// producer), another for a main loop that runs the DSP pipeline (a
+// slower, independently-paced consumer). Run under the `sanitize-tsan`
+// preset to check that the lock-free SPSC protocol is free of data races.
+// The firmware itself polls and does not use RingBuffer.
 
 #include <atomic>
 #include <catch2/catch_test_macros.hpp>

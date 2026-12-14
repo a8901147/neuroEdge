@@ -1,10 +1,10 @@
-// Stage 0 bring-up: blink the Black Pill's onboard LED (PC13, active-low
-// on this board family). Proves the whole toolchain -> flash -> execute
-// path works before anything from include/edgeneuro/ gets involved.
+// blink: blinks the Black Pill's onboard LED (PC13, active-low on this
+// board family). Proves the whole toolchain -> flash -> execute path works,
+// with nothing from include/edgeneuro/ involved.
 //
 // No clock configuration: runs on the default reset clock (internal HSI,
-// 16MHz) since blink timing doesn't need to be precise yet. Stage 3 will
-// configure the PLL for a real 84MHz + timer-driven 1kHz ADC sample clock.
+// 16MHz), like every firmware here -- none configures the PLL (see
+// firmware/README.md).
 
 #include "stm32f4xx.h"
 

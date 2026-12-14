@@ -10,8 +10,10 @@ namespace edgeneuro {
 
 // Signal Provider: pushes one synchronized Sample per call. Returns false
 // when no new sample is available (Host CSV EOF) or on stream fault.
-// Host (CsvSignalProvider) and Target (Stm32AdcProvider, Phase 3) implement
-// the exact same contract, so Pipeline Core never changes.
+// CsvSignalProvider implements it on the host; the firmware's footprint and
+// heap checks use a stub provider and the latency benchmarks a synthetic one
+// (include/edgeneuro/bench/latency_configs.hpp). EdgeNeuro<> takes any of
+// them unchanged.
 template <typename T, typename ValueType, std::size_t EmgChannels, std::size_t ImuChannels>
 concept SignalProvider = requires(T provider, Sample<ValueType, EmgChannels, ImuChannels>& sample) {
     { provider.next(sample) } -> std::same_as<bool>;

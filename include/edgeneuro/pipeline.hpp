@@ -8,13 +8,16 @@
 
 namespace edgeneuro {
 
-// EdgeNeuro: the compile-time-wired Phase 1 pipeline.
+// EdgeNeuro: the compile-time-wired pipeline. An engine such as
+// src/main.cpp's
 //
-//   EdgeNeuro<1, 6, float, MyoBandpass, PassThroughFilter<float>,
-//             MavFeature<float, 200>, LdaClassifier<float, 7, 3>>
+//   EdgeNeuro<float, 1, 6, 50, CsvSignalProvider<float, 1, 6, 8192>,
+//             IirFilter<float>, PassThroughFilter<float>,
+//             MavFeature<float, 50>, LdaClassifier<float, 7, 2>>
 //
-// swaps algorithms by changing one `using` line; the Ring Buffer and
-// scheduling logic underneath never move. EMG and IMU channels get
+// swaps an algorithm by changing its template argument and the object
+// passed to the constructor; the window buffers and tick() logic
+// underneath stay the same. EMG and IMU channels get
 // independent filter strategies (EmgFilterT / ImuFilterT) since they have
 // unrelated spectral characteristics — EMG needs a 20-450Hz-class bandpass,
 // IMU typically wants light smoothing or none at all.

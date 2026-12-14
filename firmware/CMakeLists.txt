@@ -58,13 +58,14 @@ function(firmware_add_target name)
     )
 endfunction()
 
-# Stage 0: blink -- proves toolchain -> flash -> execute works at all.
+# Proves the toolchain -> flash -> execute path works at all: blinks the PC13
+# LED (~1 Hz).
 firmware_add_target(blink src/startup.c src/main.c)
 
-# Stage 1: compile the REAL Phase 1 engine (include/edgeneuro/) for this
-# target and report its actual Flash/SRAM footprint. No CsvSignalProvider
-# here (needs a filesystem) -- a minimal stub Provider stands in for it,
-# same shape the real Stm32AdcProvider will eventually have.
+# Compiles the real engine (include/edgeneuro/) for this target, unmodified,
+# to report its actual Flash/SRAM footprint. No CsvSignalProvider here (it
+# needs a filesystem): a minimal stub provider that meets the same
+# SignalProvider concept stands in for it.
 firmware_add_target(footprint_check src/startup.c src/footprint_check_main.cpp)
 
 # On-target per-tick latency of the same two pipeline configurations the host
@@ -74,8 +75,8 @@ firmware_add_target(footprint_check src/startup.c src/footprint_check_main.cpp)
 firmware_add_target(pipeline_latency src/startup.c src/pipeline_latency_main.cpp)
 target_compile_definitions(pipeline_latency PRIVATE EDGENEURO_BENCH_SAMPLES=64)
 
-# Stage 2: answers unknown #1 -- does NoHeapGuard actually stay at
-# malloc_count == 0 on this target's real ARM GCC codegen, not just Host's.
+# Does NoHeapGuard actually stay at malloc_count == 0 on this target's real
+# ARM GCC codegen, not just the host's?
 # LED solid ON = pass, fast blink = a real allocation was caught.
 firmware_add_target(heap_guard_check
     src/startup.c
@@ -83,38 +84,37 @@ firmware_add_target(heap_guard_check
     src/heap_guard_check_main.cpp
 )
 
-# Stage 3a: USART2 polling transmit-only (PA2/PA3), isolated from Timer/ADC
-# -- proves the UART wiring + register config works on its own before
-# Timer+ADC 1kHz sampling (the rest of unknown #3) is added on top.
+# USART2 polling transmit-only (PA2/PA3), isolated from Timer/ADC -- proves
+# the UART wiring + register config works on its own, without the
+# timer-triggered 1kHz ADC sampling that timer_adc_1khz adds.
 firmware_add_target(uart_hello src/startup.c src/uart_hello_main.c)
 
-# Stage 3b: ADC1 channel 0 (PA0), software-triggered continuous conversion,
-# polled -- isolates the ADC from Timer-driven periodic triggering. Reports
-# readings over USART2 (reuses Stage 3a's now-verified UART setup).
+# ADC1 channel 0 (PA0), software-triggered continuous conversion, polled --
+# isolates the ADC from Timer-driven periodic triggering. Reports readings
+# over USART2 (the same UART setup as uart_hello).
 firmware_add_target(adc_hello src/startup.c src/adc_hello_main.c)
 
-# Stage 3c/3d: TIM2 drives ADC1 at a hardware-timed 1kHz rate via TRGO --
-# this is unknown #3's real test (Stage 3b only proved software-triggered
-# ADC reads work, not a timed 1kHz rate).
+# TIM2 drives ADC1 at a hardware-timed 1kHz rate via TRGO (adc_hello only
+# shows that software-triggered ADC reads work, not a timed 1kHz rate).
 firmware_add_target(timer_adc_1khz src/startup.c src/timer_adc_1khz_main.c)
 
-# Stage 4a: I2C1 (PB6/PB7) polled master driver reading an MPU6050/GY-521,
-# isolated from the ComplementaryFilter integration that comes next.
+# I2C1 (PB6/PB7) polled master driver reading an MPU6050/GY-521, without
+# the ComplementaryFilter that complementary_filter_hello adds.
 firmware_add_target(i2c_mpu6050_hello src/startup.c src/i2c_mpu6050_hello_main.c)
 
-# Stage 4b: the Host-tested include/edgeneuro/fusion/complementary_filter.hpp
-# fused with real MPU6050 data (reuses Stage 4a's verified I2C1 read path).
+# The host-tested include/edgeneuro/fusion/complementary_filter.hpp fed with
+# real MPU6050 data (the same I2C1 read path as i2c_mpu6050_hello).
 firmware_add_target(complementary_filter_hello src/startup.c src/complementary_filter_hello_main.cpp)
 
-# Permanent diagnostic tool (not a pipeline stage): scans the full I2C1
+# Permanent diagnostic tool (not a bring-up step): scans the full I2C1
 # 7-bit address space and reports which addresses ACK. Driven by
 # tools/check_hardware_ready.py --i2c-scan -- see that script and this
 # target's own file header for why this exists.
 firmware_add_target(i2c_bus_scan src/startup.c src/i2c_bus_scan_main.c)
 
-# Stage 5a: the EMG half of the control loop (GripStateMachine +
-# SlewRateLimiter) on real MyoWare hardware, before the IMUs were added.
-# See this target's own file header.
+# The EMG half of the control loop (GripStateMachine + SlewRateLimiter) on
+# real MyoWare hardware, without the IMUs. See this target's own file
+# header.
 firmware_add_target(emg_grip_control src/startup.c src/emg_grip_control_main.cpp)
 
 # The product firmware: 1 kHz EMG + two MPU6050s (0x68/0x69) read by a
@@ -137,17 +137,17 @@ if(EDGENEURO_DRIVE_SERVOS)
     target_compile_definitions(phase3_control_loop PRIVATE EDGENEURO_SERVO_MASK=${EDGENEURO_SERVO_MASK})
 endif()
 
-# Stage 7a (Phase 4 bring-up): 50Hz hobby-servo PWM on PA6 (TIM3_CH1),
-# sweeping pulse width so a single SG90 can be visually confirmed to move
-# end-to-end, before any of this is wired into the real control loop.
+# 50Hz hobby-servo PWM on PA6 (TIM3_CH1), sweeping the pulse width so a
+# single servo can be seen to move end to end; separate from the product
+# firmware's servo outputs.
 firmware_add_target(servo_pwm_test src/startup.c src/servo_pwm_test_main.c)
 
-# Stage 7b: interactive follow-up to servo_pwm_test -- nudges the same
+# Interactive follow-up to servo_pwm_test -- nudges the same
 # PA6/TIM3_CH1 PWM pulse width up/down by UART command ('+'/'-') so a
 # servo's real safe range can be found by ear/eye instead of guessed.
 firmware_add_target(servo_limit_finder src/startup.c src/servo_limit_finder_main.c)
 
-# Stage 7c: drives all 4 of TIM3's PWM channels (PA6/PA7/PB0/PB1) at once,
+# Drives all 4 of TIM3's PWM channels (PA6/PA7/PB0/PB1) at once,
 # one MEArm servo per channel (base/shoulder/elbow/claw, bottom-to-top --
 # see the file's own header comment for why that's the assignment).
 # Moves one channel at a time so a miswired channel shows up as "this one
@@ -155,7 +155,7 @@ firmware_add_target(servo_limit_finder src/startup.c src/servo_limit_finder_main
 # wrong.
 firmware_add_target(servo_pwm_4ch_test src/startup.c src/servo_pwm_4ch_test_main.c)
 
-# Stage 7d: interactive 4-channel follow-up -- send '1'-'4' over UART to
+# Interactive 4-channel follow-up -- send '1'-'4' over UART to
 # select a mounted servo (base/shoulder/elbow/claw), then '+'/'-' to find
 # ITS real usable range once actually mounted on the assembled MEArm (the
 # linkage geometry caps this well below the bare servo's own limit).

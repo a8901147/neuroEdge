@@ -1,13 +1,12 @@
-// Stage 3b: ADC1 channel 0 (PA0), continuous conversion via software
-// trigger, polled (no Timer, no DMA, no interrupts yet) -- isolates the
-// ADC itself from Timer-driven periodic triggering, same incremental
-// discipline as Stage 3a isolating UART from everything else. Reports the
-// raw 12-bit reading over the already-verified USART2 link (see
-// uart_hello_main.c) so it can be read on a real screen instead of only
-// inferred from an LED pattern.
+// adc_hello: ADC1 channel 0 (PA0), continuous conversion via software
+// trigger, polled (no Timer, no DMA, no interrupts) -- isolates the ADC
+// itself from Timer-driven periodic triggering, as uart_hello_main.c
+// isolates the UART from everything else. Reports the raw 12-bit reading
+// over the same USART2 setup (see uart_hello_main.c) so it can be read on a
+// real screen instead of only inferred from an LED pattern.
 //
-// PA0 is already wired to MyoWare 2.0's ENV pin (see README's MyoWare
-// wiring table) -- if MyoWare isn't attached yet, PA0 floats and the
+// PA0 is wired to MyoWare 2.0's ENV pin (see the Pin map in
+// firmware/README.md) -- if MyoWare isn't attached yet, PA0 floats and the
 // printed value will be noisy/unstable, which is expected and still
 // proves the ADC mechanism itself works; touching the wire to 3.3V or GND
 // is a simple manual sanity check without needing the sensor attached.
@@ -15,12 +14,12 @@
 // Every register value below is verified against the official STM32F401
 // reference manual (RM0368 Rev 5), not guessed:
 //   - RCC_APB2ENR bit 8 = ADC1EN (RM0368 6.3.12)
-//   - RCC_AHB1ENR bit 0 = GPIOAEN (RM0368 6.3.9, same as Stage 3a)
+//   - RCC_AHB1ENR bit 0 = GPIOAEN (RM0368 6.3.9, same as uart_hello_main.c)
 //   - GPIOx_MODER: 11 = analog mode for a pin (RM0368 Table 24 /
 //     8.4.1) -- PA0 is bits[1:0]
 //   - ADC_CR2: bit 0 = ADON, bit 1 = CONT, bit 30 = SWSTART (RM0368
 //     11.12.3). EXTEN left at reset (00, external trigger disabled) --
-//     software-triggered only, no Timer involved in this stage.
+//     software-triggered only, no Timer involved here.
 //   - ADC_SQR3: SQ1[4:0] = bits[4:0] = channel number for the 1st (and
 //     here, only) conversion in the regular sequence (RM0368 11.12.11).
 //     Channel 0 = reset value 0, written explicitly anyway for clarity.
@@ -32,7 +31,7 @@
 //     (ALIGN=0 reset value) (RM0368 11.12.14).
 // All register field macros (RCC_APB2ENR_ADC1EN, ADC_CR2_ADON, etc.) were
 // confirmed present by grepping the same CMSIS device header already used
-// in Stage 3a, not assumed.
+// in uart_hello_main.c, not assumed.
 
 #include "stm32f4xx.h"
 
@@ -97,7 +96,7 @@ static void adc1_init_pa0(void) {
     ADC1->SQR3 &= ~ADC_SQR3_SQ1; // SQ1[4:0] = 0 -> channel 0 (PA0 = ADC1_IN0) first/only
 
     ADC1->CR2 |= ADC_CR2_ADON; // power up, wait for stabilization before starting
-    delay(10000u);             // rough margin, not calibrated -- same style as Stage 0's delay
+    delay(10000u);             // rough margin, not calibrated -- same style as main.c's delay
     ADC1->CR2 |= ADC_CR2_CONT | ADC_CR2_SWSTART; // free-running conversion, software-triggered
 }
 
@@ -116,6 +115,6 @@ int main(void) {
         usart2_send_string("PA0 ADC1_IN0 raw = ");
         usart2_send_uint(adc1_read_latest());
         usart2_send_string("\r\n");
-        delay(1600000u); // rough ~1s-ish pacing, not calibrated -- same style as Stage 0
+        delay(1600000u); // rough ~1s-ish pacing, not calibrated -- same style as main.c
     }
 }

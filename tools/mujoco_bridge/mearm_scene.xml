@@ -1,20 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- MeArm digital-twin scene, adapted 2026-09-24 from zc110747/MeArmPilot
+<!-- MeArm scene adapted from zc110747/MeArmPilot
      (MeArm-3D/simulation/mujoco/mearm.xml, MIT license,
-     https://github.com/zc110747/MeArmPilot), not built from scratch --
-     see SESSION_LOG.md's 2026-09-23/24 entries for why: this project's
-     Phase 4 goal is a MEArm digital twin used as a preview/visualization
-     tool (so live control logic can be sanity-checked without depending
-     on real, currently power-flaky hardware), and MeArmPilot already had
+     https://github.com/zc110747/MeArmPilot), not built from scratch: the
+     scene is a preview/visualization tool (so live control logic can be
+     sanity-checked without the physical arm), and MeArmPilot already had
      a complete, working, self-contained (no external mesh files -- only
      primitive box/cylinder/capsule geoms) model built the same way this
      project builds things: their own README states joint geometry was
      derived from "camera photos + a degree-by-degree servo sweep" against
      a REAL physical unit, and that their own initial shoulder/elbow role
      assumption (from firmware naming) turned out to be WRONG until they
-     checked -- independent confirmation of the exact kind of mixup this
-     project also hit and fixed the same way (see SESSION_LOG's 2026-09-21
-     entry on confirming channel 2 = shoulder).
+     checked.
 
      IMPORTANT CAVEAT, not yet resolved: the <joint>/<actuator> range=/
      ctrlrange= values below are MeArmPilot's OWN measured numbers, from
@@ -32,8 +28,8 @@
 
      Renamed from MeArmPilot's own arbitrary Arduino-pin-based actuator
      names (servo_9/servo_7/servo_8/servo_6) to this project's own
-     base/shoulder/elbow/claw convention (matches phase3_control_loop_
-     main.cpp's TIM3 channel comments and README.md's Phase 4 section) --
+     base/shoulder/elbow/claw convention (matches the Pin map in
+     firmware/README.md: TIM3 CH1-CH4 = base/shoulder/elbow/claw) --
      no other structural change from the upstream file, including its
      tendon+equality trick for keeping the claw level (replaces actually
      modeling MeArm's real parallel-linkage rigid bodies -- a real MeArm's

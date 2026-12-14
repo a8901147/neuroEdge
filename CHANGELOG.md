@@ -29,6 +29,13 @@ versions follow [Semantic Versioning](https://semver.org/). What was verified on
   readings (not recorded); E5 in docs/EVALUATION.md plans the recordings.
 - `phase3_control_loop_main.cpp` is split into hardware modules under `firmware/src/phase3/`, and its comments no
   longer carry the development history. The generated code is unchanged.
+- Comments, a test name, the host demos' titles and two messages of `check_hardware_ready.py` no longer use the Phase
+  and Stage numbers of the original bring-up plan, which no document defines; they name the firmware target or file,
+  as `firmware/README.md` does, and call the pipeline template `EdgeNeuro<>`, not "Pipeline". The comments rewritten
+  for this were checked against the code: planned work described as still to come (a PLL setup, DMA, interrupts,
+  `Stm32AdcProvider`) is replaced by what the code does, pointers to a README section, file or `SESSION_LOG.md` entry
+  that does not say what was cited are corrected or removed, and the `EdgeNeuro<>` example in `pipeline.hpp` follows
+  the template's parameters. The firmware images are unchanged.
 - `docs/demo.mp4` re-encoded from the original recording at 1920×1080 (was 1280×720).
 - The EMG motion artifact is attributed to what was observed: tugging the sensor cable with the arm still reproduces the
   spikes, and crosstalk from the arm-lifting muscles is not ruled out (it was stated as electrode placement). The next

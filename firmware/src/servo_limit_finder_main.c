@@ -1,4 +1,4 @@
-// Phase 4 bring-up, follow-up to servo_pwm_test: an interactive version
+// servo_limit_finder: follow-up to servo_pwm_test, an interactive version
 // for finding a specific servo's REAL safe pulse-width range by hand
 // (rather than guessing a wider range and hoping) -- send '+' over UART to
 // nudge the pulse width up by a small step, '-' to nudge it down, and read

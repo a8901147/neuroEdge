@@ -1,8 +1,8 @@
-// Phase 1 turnkey demo: a terminal oscilloscope for the <1,6> wearable
-// fusion mode (see README.md, host demos). Deliberately
-// avoids any GUI/web toolkit — this loop is the entire self-check surface
-// for V1.0: live EMG amplitude, decoded gesture, per-tick latency, and a
-// running malloc_count that must stay at zero for the whole run.
+// Turnkey demo: a terminal oscilloscope for the <1,6> wearable fusion mode
+// (see README.md, host demos). Deliberately avoids any GUI/web toolkit —
+// this loop is the entire self-check surface: live EMG amplitude, decoded
+// gesture, per-tick latency, and a running malloc_count that must stay at
+// zero for the whole run.
 //
 // NoHeapGuard is armed ONLY around engine.tick() — the DSP hot path. The
 // terminal rendering below it uses buffered stdio/iostream, which is
@@ -70,7 +70,7 @@ void render(float emg_mav, std::size_t gesture_class, double last_tick_us, doubl
     const int filled = std::min(kBarWidth, static_cast<int>(emg_mav * kBarWidth * 4.0f));
 
     std::printf("\x1b[H\x1b[2J"); // clear + home
-    std::printf("EdgeNeuro Phase 1 -- Turnkey Scientific Oscilloscope\n");
+    std::printf("EdgeNeuro -- Turnkey Scientific Oscilloscope\n");
     std::printf("Mode: EdgeNeuro<1,6> wearable fusion (1x EMG + 6-axis IMU @ 1kHz)\n\n");
 
     std::printf("EMG MAV  [");

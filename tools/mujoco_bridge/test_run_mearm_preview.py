@@ -767,7 +767,8 @@ class RobustnessToBadInputTest(unittest.TestCase):
     GOOD_LEFT = uart_line(fx.LEFT, fx.STRAIGHT)
 
     def test_junk_and_truncated_lines_between_valid_ones_are_ignored(self):
-        junk = [b"\x00\xff garbage \r\n", b"tick=1 grip=0.0 gripp", b"Stage 5b: boot banner\r\n", b"\r\n"]
+        junk = [b"\x00\xff garbage \r\n", b"tick=1 grip=0.0 gripp",
+                b"phase3_control_loop: EMG + 2 IMUs, 1 kHz loop\r\n", b"\r\n"]
 
         def script(n):
             return junk[n % 4] if n % 2 else self.GOOD_LEFT

@@ -4,9 +4,10 @@ namespace edgeneuro {
 
 // Threshold state machine with debounce and hysteresis: turns one EMG envelope channel into a grip/release decision.
 //
-// Not a Filter/Feature/Classifier (concepts.hpp) and not part of Pipeline: Pipeline decides once per window (200 ms at
-// WindowSize=200, 1 kHz), too slow for "did the grip just start". With one EMG channel there is one dimension of
-// information, so a threshold is the standard single-site myoelectric switch; a trained classifier adds nothing.
+// Not a Filter/Feature/Classifier (concepts.hpp) and not part of EdgeNeuro<> (pipeline.hpp), which decides once per
+// window (200 ms at WindowSize=200, 1 kHz), too slow for "did the grip just start". With one EMG channel there is one
+// dimension of information, so a threshold is the standard single-site myoelectric switch; a trained classifier adds
+// nothing.
 //
 // Input: the MyoWare 2.0 ENV output (rectified and low-passed in hardware). The debounce needs the envelope above
 // (below) the threshold WITHOUT interruption for on_duration (off_duration): one sample on the wrong side restarts the

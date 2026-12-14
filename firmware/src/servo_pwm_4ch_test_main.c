@@ -1,4 +1,4 @@
-// Stage 7c (Phase 4 bring-up): extends servo_pwm_test_main.c's single-
+// servo_pwm_4ch_test: extends servo_pwm_test_main.c's single-
 // channel PA6/TIM3_CH1 PWM to all 4 of TIM3's channels, one per MEArm
 // servo. Same TIM3 (PSC=15/ARR=19999 -> exactly 50Hz, 1 tick = 1us) drives
 // all 4 channels simultaneously -- they share one counter, only each

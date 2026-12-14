@@ -1,8 +1,8 @@
-// Stage 3a: USART2 polling transmit-only, PA2(TX)/PA3(RX) at 9600 8N1 on
-// the default 16MHz HSI clock (no PLL/precise clock config yet -- same as
-// Stage 0). Isolates ONE new subsystem (UART) before adding Timer+ADC on
-// top of it, per this project's incremental-stage discipline -- if this
-// doesn't work, the problem is UART wiring/config, not ADC/Timer.
+// uart_hello: USART2 polling transmit-only, PA2(TX)/PA3(RX) at 9600 8N1 on
+// the default 16MHz HSI clock (no PLL or precise clock config, like every
+// firmware here). Tests ONE subsystem (UART) on its own, without the
+// Timer+ADC that timer_adc_1khz_main.c adds -- if this doesn't work, the
+// problem is UART wiring/config, not ADC/Timer.
 //
 // Every register value below is verified against the official STM32F401
 // reference manual (RM0368 Rev 5) and the STM32F401CCU6 datasheet's
@@ -28,7 +28,7 @@
 
 #include "stm32f4xx.h"
 
-#define LED_PIN 13u // PC13, reused from Stage 0 as a "still alive" heartbeat
+#define LED_PIN 13u // PC13, the blink target's LED, here a "still alive" heartbeat
 
 static void delay(volatile uint32_t count) {
     while (count--) {
