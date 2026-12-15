@@ -66,6 +66,17 @@ versions follow [Semantic Versioning](https://semver.org/). What was verified on
   - `run_demo_live.py`'s serial reader comment said reading raw bytes copes better with a disconnect and reconnect; a
     disconnect stops the reader (`SerialException`), and the MuJoCo viewer loop then ends the demo. The comment now
     says what `split_lines()` does.
+  - Five places in comments pointed to `tools/mujoco_bridge/raw_imu_calibration.json`, which is not in the
+    repository. The shoulder calibration basis in `src/mujoco_bridge_demo.cpp` is the normalized REST, FORWARD_RAISE
+    and ABDUCTION_LEFT upper-arm averages in `test_imu_to_mujoco.py`'s `POSES`, and the comments now say so.
+  - `test_imu_to_mujoco.py` quoted numbers that did not match its `POSES` (upper-arm drift during ELBOW_FLEXION 6.4°,
+    not ~16°; elbow swing 129°, not ~110°) and said it catches a wrong shoulder axis remap, which feeds only the
+    `shoulder_pitch=`/`shoulder_roll=` fields it does not check.
+  - `src/mujoco_bridge_demo.cpp` said its ComplementaryFilter was kept only for an `[OLD]` comparison output, which
+    does not exist (`run_demo.py` drives the model from that filter's `shoulder_pitch=`/`shoulder_roll=`), and that
+    the angle between the two IMUs' gravity vectors does not depend on the sensor frames; as the firmware's comment
+    says, that angle equals the elbow angle only when the two frames coincide with the arm straight and the elbow's
+    axis is horizontal.
 
 ## [1.4.1] — 2026-10-10
 

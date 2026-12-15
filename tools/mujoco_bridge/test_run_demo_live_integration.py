@@ -11,11 +11,11 @@ coverage above the level of individual functions before this file:
 test_run_demo_live_math.py checks each function in isolation, this checks
 them wired together the same way main()'s loop actually calls them.
 
-Uses SYNTHETIC but PHYSICALLY-PLAUSIBLE raw vectors (same reasoning as
-test_imu_to_mujoco.py's own docstring: real captured calibration data
-lives in shoulder_calibration.json, which is gitignored -- a committed
-test can't depend on it being present). The synthetic BASELINE/FORWARD/
-LEFT_TWIST directions are deliberately NOT 90deg apart (~55deg here),
+Uses SYNTHETIC but PHYSICALLY-PLAUSIBLE raw vectors (real captured
+calibration data lives in shoulder_calibration.json, which is gitignored
+-- a committed test can't depend on it being present). The synthetic
+BASELINE/FORWARD/LEFT_TWIST directions are deliberately NOT 90deg
+apart (~55deg here),
 mirroring this session's real finding that these directions aren't
 orthogonal on a real body.
 

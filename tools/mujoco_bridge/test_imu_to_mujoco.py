@@ -1,64 +1,33 @@
-"""IMU-signal -> MuJoCo integration test: the layer test_arm_kinematics.py and
-test_arm_workspace.py deliberately skip (they drive MuJoCo ctrl directly,
-never touching sensor data at all -- see their own docstrings). This one
-feeds SYNTHETIC but PHYSICALLY-DERIVED raw MPU6050 accel/gyro readings
-through the real C++ decode path (src/mujoco_bridge_demo.cpp) and then
-through the exact same Data->ctrl mapping run_demo_live.py uses, ending in a
-real MuJoCo forward-kinematics check.
+"""IMU-signal -> MuJoCo integration test. Feeds the real arm poses in POSES as
+raw MPU6050 readings through the C++ decode (src/mujoco_bridge_demo.cpp),
+maps the decoded values to MuJoCo ctrl with run_demo_live.py's formulas
+(to_ctrl below) and checks where the model's wrist ends up.
+test_arm_kinematics.py and test_arm_workspace.py set the model's joints
+directly and never touch sensor data.
 
-This is the test that would have caught 2026-09-03's two real bugs before
-ever touching hardware:
-  1. shoulder_pitch's sign being backwards in the Data->MuJoCo ctrl mapping
-     (run_demo_live.py/run_demo.py) -- positive pitch rendered as the arm
-     swinging BEHIND the shoulder, not in front.
-  2. The shoulder axis remap in phase3_control_loop_main.cpp feeding the
-     wrong raw accelerometer channel into pitch (and the actual pitch-
-     sensitive channel into the shared roll/reference denominator instead)
-     -- a real forward-raise on hardware showed up almost entirely as
-     shoulder_roll change (~0.1->1.9rad) with shoulder_pitch barely moving.
+It catches, before the hardware is involved, a decode that does not tell a
+forward raise from an abduction, and a wrong sign in the Data->ctrl mapping
+(for example, a positive pitch that swings the model's arm behind the
+shoulder instead of in front).
 
-2026-09-04 rewrite: the shoulder decode itself moved from
-ComplementaryFilter::pitch()/roll() (accel-only formula that folds back
-past +-90deg, PLUS a gyro-integration path that a live session showed
-drifting multiple radians with zero corresponding accel change) to
-tilt_azimuth.hpp's oblique_decompose_scaled(), read from the C++ binary's
-added pitch_equiv=/roll_equiv= fields (shoulder_pitch=/shoulder_roll= are
-UNCHANGED and still read by tools/mujoco_bridge/run_demo.py's separate,
-fully-synthetic-data consumer -- see src/mujoco_bridge_demo.cpp's own
-comment on why both fields coexist). pitch_equiv/roll_equiv are already
-REST-referenced by construction (the calibration basis's own ref IS this
-session's REST reading), so no more wrap_angle_delta/zero-subtraction is
-needed for the shoulder the way the old shoulder_pitch/shoulder_roll
-needed -- only elbow still needs a zero-subtraction (elbow_bend is a plain
-absolute dot-product angle, unaffected by any of this).
+The shoulder is read from pitch_equiv= / roll_equiv=: tilt_azimuth.hpp's
+oblique_decompose_scaled on the calibration basis in
+src/mujoco_bridge_demo.cpp. Both are zero at REST by construction, because
+the basis's reference is this capture's REST reading; only the elbow angle
+is taken relative to REST. shoulder_pitch= / shoulder_roll=
+(ComplementaryFilter) are run_demo.py's and are not checked here.
 
-Covers a normal left-arm ROM within this project's real 2-IMU sensing budget
-(shoulder_yaw and wrist unobservable -- see test_arm_workspace.py's own
-docstring): forward flexion, backward extension, abduction (left),
-adduction (right), and elbow flexion, each checked against REST.
+Poses: forward flexion, backward extension, abduction (left), adduction
+(right) and elbow flexion, each against REST, within what two IMUs can sense
+(shoulder yaw needs a magnetometer, see test_arm_workspace.py's docstring,
+and no IMU is on the hand, so the wrist is not observed).
 
-Fixture provenance: all 6 poses below are REAL captured data, averaged over
-a 5-repeat capture in a SINGLE sitting (tools/mujoco_bridge/
-raw_imu_calibration.json, 2026-09-05, via `log_raw_imu.py --repeats 5`) --
-deliberately not mixed with any other session's capture. An earlier version
-of this test compared FORWARD_RAISE (a different, earlier session) against
-a REST from yet another session, and hit a spurious huge pitch delta + a
-roll swing that looked exactly like bug #2's signature again, even though
-that bug was already fixed -- the mount shifts slightly between separate
-wearing sessions, and that shift alone produces a fake "motion" on top of
-the real one. Recapturing everything in one sitting (this file's current
-POSES) made that spurious signal disappear entirely, which only makes sense
-if the earlier cross-session comparison itself was the thing that was
-wrong. See src/mujoco_bridge_demo.cpp's own calibration-basis comment for
-why this same capture is also what's hardcoded as the shoulder's
-calibration basis there.
-
-Each pose is held constant for enough synthetic ticks (see HOLD_TICKS) for
-the complementary filter (alpha=0.98, ~0.5s/500-tick time constant at this
-1kHz stream rate) to fully converge -- the OLD shoulder_pitch=/shoulder_roll=
-fields still go through that filter (see above), so this hold is kept even
-though the NEW pitch_equiv=/roll_equiv= fields (this test's actual asserts)
-are computed directly from the raw accel each tick with no such transient.
+Fixtures: each pose in POSES is the average of five repeats captured in one
+sitting with `log_raw_imu.py --repeats 5` (2026-09-05); only these averages
+are in the repository. All poses come from that one sitting because the
+mount shifts slightly each time the sensors are put on, and comparing poses
+from different sittings adds that shift as false motion. Each pose is
+written HOLD_TICKS times and read at its last tick.
 
 Usage:
     python3 tools/mujoco_bridge/test_imu_to_mujoco.py
@@ -86,12 +55,8 @@ from run_demo_live import (  # noqa: E402
     ELBOW_RANGE,
 )
 
-# name -> (shoulder_raw(ax,ay,az), elbow_raw(ax,ay,az)) -- all 6 from one
-# real sitting (5-repeat averaged), see module docstring for provenance. No
-# more per-pose "rest group": pitch_equiv/roll_equiv are already referenced
-# against this same capture's REST by construction (see
-# src/mujoco_bridge_demo.cpp's hardcoded calibration basis), only elbow
-# still needs REST["ELBOW_FLEXION"] style subtraction below.
+# name -> (upper-arm IMU raw (ax, ay, az), forearm IMU raw (ax, ay, az)) in g:
+# per-pose averages of one sitting (see the module docstring).
 POSES = {
     "REST": ((0.989913, -0.251028, -0.061491), (0.890306, -0.448106, 0.160676)),
     "FORWARD_RAISE": ((0.240373, -0.545771, 0.824905), (-0.285723, -0.902025, 0.308659)),
@@ -189,8 +154,7 @@ def to_ctrl(decoded, name, rest_elbow):
     exact same formulas run_demo_live.py's main loop uses, returning
     (pitch_ctrl, roll_ctrl, elbow_ctrl). pitch_equiv/roll_equiv need no
     zero-subtraction (already REST-referenced by the calibration basis
-    baked into src/mujoco_bridge_demo.cpp) -- only elbow does, same as
-    before."""
+    baked into src/mujoco_bridge_demo.cpp); only elbow does."""
     pitch_equiv, roll_equiv, elbow = decoded[name]
     pitch_ctrl = clamp(-pitch_equiv, *SHOULDER_PITCH_RANGE)
     roll_ctrl = clamp(roll_equiv, *SHOULDER_ROLL_RANGE)
@@ -230,22 +194,19 @@ def main():
           f"mujoco (front,left,up)=({rel[0]:+.4f},{rel[1]:+.4f},{rel[2]:+.4f})m")
     check(pitch_equiv >= 0.3,
           f"FORWARD_RAISE: pitch_equiv barely moved ({pitch_equiv:+.4f}) -- "
-          f"2026-09-03 bug #2 signature (shoulder axis remap regression).")
+          f"the decode does not see the forward raise.")
     check(abs(roll_equiv) < 0.1,
           f"FORWARD_RAISE: roll_equiv={roll_equiv:+.4f}, expected ~0 (exact by "
           f"construction -- it's one of the 2 calibration poses).")
     check(rel[0] >= 0.15,
           f"FORWARD_RAISE: MuJoCo front only {rel[0]:+.4f}m, expected >= +0.15m -- "
-          f"2026-09-03 bug #1 signature (Data->MuJoCo pitch sign regression).")
+          f"Data->MuJoCo pitch sign may be wrong.")
 
-    # --- BACKWARD_EXTENSION: pitch down (opposite sign from forward). NOT
-    # one of the 2 calibration poses, so unlike FORWARD_RAISE/
-    # ABDUCTION_LEFT above/below, real (and large, ~0.67rad) roll cross-
-    # talk is EXPECTED here, not a bug -- see SESSION_LOG.md 2026-09-04's
-    # oblique-basis analysis (real shoulder motion at these poses isn't
-    # confined to 2 orthogonal planes). Only the pitch sign/magnitude and
-    # the MuJoCo front position (the actual thing 2026-09-03's bug #1
-    # broke) are asserted; roll is printed but not bounded. ---
+    # --- BACKWARD_EXTENSION: pitch down (opposite sign from forward). Not a
+    # calibration pose, so roll cross-talk is expected (+0.45 rad in this
+    # capture): real shoulder motion does not stay in two orthogonal
+    # planes. Only the pitch sign and magnitude and the MuJoCo front
+    # position are checked; roll is printed but not bounded. ---
     pitch_equiv, roll_equiv, _ = decoded["BACKWARD_EXTENSION"]
     pitch_ctrl, roll_ctrl, _ = to_ctrl(decoded, "BACKWARD_EXTENSION", rest_elbow)
     rel = mujoco_wrist_position(pitch_ctrl, roll_ctrl)
@@ -277,14 +238,11 @@ def main():
           f"ABDUCTION_LEFT: MuJoCo left component only {rel[1]:+.4f}m, expected >= +0.1m "
           f"(positive roll should swing the wrist to the wearer's own left).")
 
-    # --- ADDUCTION_RIGHT: roll changes the OPPOSITE way from abduction.
-    # NOT a calibration pose -- and its real azimuth (SESSION_LOG.md 2026-09-04)
-    # leans toward FORWARD_RAISE's direction rather than being ABDUCTION_
-    # LEFT's clean opposite, so only a modest negative roll is expected
-    # here, not a large one (an earlier version of this test asserted
-    # <=-0.15, tuned against the OLD ComplementaryFilter decode -- the new
-    # oblique-basis roll_equiv for this real pose is a real, smaller
-    # ~-0.08, not a regression). ---
+    # --- ADDUCTION_RIGHT: roll the opposite way from abduction. Not a
+    # calibration pose, and its direction leans toward FORWARD_RAISE
+    # (pitch_equiv +0.61 in this capture) rather than being ABDUCTION_LEFT's
+    # opposite, so roll_equiv is only modestly negative (-0.16): the check
+    # is its sign. ---
     pitch_equiv, roll_equiv, _ = decoded["ADDUCTION_RIGHT"]
     pitch_ctrl, roll_ctrl, _ = to_ctrl(decoded, "ADDUCTION_RIGHT", rest_elbow)
     rel = mujoco_wrist_position(pitch_ctrl, roll_ctrl)
@@ -307,16 +265,14 @@ def main():
           f"mujoco (front,left,up)=({rel[0]:+.4f},{rel[1]:+.4f},{rel[2]:+.4f})m")
     check(elbow - rest_elbow >= 0.5,
           f"ELBOW_FLEXION: decoded elbow angle barely changed ({rest_elbow:+.4f} -> {elbow:+.4f}), "
-          f"expected >= +0.5 (real flexion is a ~110deg swing in the dot-product angle).")
-    # 0.3rad margin: the real shoulder drift here is ~16deg (0.28rad) raw
-    # tilt (a real person's upper arm isn't perfectly still while flexing
-    # the elbow) -- oblique_decompose_scaled bounds pitch_equiv/roll_equiv's
-    # combined magnitude to that same real tilt (SESSION_LOG.md 2026-09-04; the
-    # unscaled oblique_decompose this replaced let it overshoot to ~35deg,
-    # which this check would NOT have passed).
+          f"expected >= +0.5 (this capture's flexion changes it by 2.25 rad, 129deg).")
+    # 0.3 rad bound: the upper arm drifted 0.111 rad (6.4deg) from REST
+    # while the elbow bent, and oblique_decompose_scaled keeps the shoulder
+    # output's magnitude equal to that drift (tests/test_tilt_azimuth.cpp
+    # checks both components and the magnitude to within 0.002 rad).
     check(abs(pitch_equiv) < 0.3 and abs(roll_equiv) < 0.3,
           f"ELBOW_FLEXION: shoulder moved (pitch_equiv={pitch_equiv:+.4f}, roll_equiv={roll_equiv:+.4f}) "
-          f"more than a real ~16deg drift should, during a fixture meant to hold the upper arm still.")
+          f"more than this capture's 0.111 rad (6.4deg) upper-arm drift explains.")
     check(elbow_ctrl < 1.28 - 0.3,
           f"ELBOW_FLEXION: elbow ctrl={elbow_ctrl:+.4f} isn't meaningfully bent away from "
           f"straight (1.28) -- Data->MuJoCo elbow mapping may be wrong.")
