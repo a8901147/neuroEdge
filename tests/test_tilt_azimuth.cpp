@@ -231,15 +231,13 @@ TEST_CASE("oblique_decompose recovers exact coordinates in a non-orthogonal basi
     REQUIRE(at_mid.abd == Approx(0.7f).margin(1e-4));
 }
 
-// Sanity-checks oblique_decompose against the real shoulder capture this
-// was built from (tools/mujoco_bridge/raw_imu_calibration.json, 6-pose x
-// 5-repeat capture averaged per pose, 2026-09-05 -- see SESSION_LOG.md's Session
-// Handoff). Wide margins on purpose: unlike the synthetic test above, these
-// aren't exact by construction -- BACKWARD_EXTENSION and ADDUCTION_RIGHT
-// were never part of building the basis, so what matters here is the
-// SIGN and rough magnitude (does "backward" decode as forward-negative,
-// does "adduction" decode as abduction-negative), documenting the actual
-// measured cross-talk rather than an idealized expectation.
+// oblique_decompose on the real shoulder capture behind
+// src/mujoco_bridge_demo.cpp's calibration basis: the normalized upper-arm
+// averages in tools/mujoco_bridge/test_imu_to_mujoco.py's POSES
+// (2026-09-05). The two calibration poses decode to (1, 0) and (0, 1). The
+// other two poses take no part in the basis, so only signs are checked:
+// BACKWARD_EXTENSION comes out fwd-negative, ADDUCTION_RIGHT abd-negative
+// and fwd-positive.
 TEST_CASE("oblique_decompose against real captured shoulder data: signs match anatomy despite cross-talk", "[fusion][tilt_azimuth]") {
     const Vec3 ref{0.96756683f, -0.24536111f, -0.06010292f};
     const Vec3 fwd_ref{0.23614663f, -0.53617526f, 0.81040166f};
@@ -272,13 +270,13 @@ TEST_CASE("oblique_decompose against real captured shoulder data: signs match an
     REQUIRE(at_adduction.fwd > 0.0f);
 }
 
-// oblique_decompose_scaled fixes oblique_decompose's real overshoot problem
-// (SESSION_LOG.md 2026-09-04): scaling the raw coefficient by its calibration
-// pose's own (large) tilt can more than double the real angle for an
-// off-axis direction. This uses the same non-orthogonal synthetic fixture
-// as the anchor test above (fwd at tilt=70deg/azimuth=0deg, abd at
-// tilt=80deg/azimuth=25deg) so both functions are checked against an
-// identical basis.
+// oblique_decompose_scaled keeps the output's magnitude equal to the real
+// tilt: scaling oblique_decompose's coefficient by its calibration pose's
+// own (large) tilt can overshoot the real angle for an off-axis direction
+// (see the comment above oblique_decompose_scaled in tilt_azimuth.hpp).
+// This uses the same non-orthogonal synthetic fixture as the anchor test
+// above (fwd at tilt=70deg/azimuth=0deg, abd at tilt=80deg/azimuth=25deg)
+// so both functions are checked against an identical basis.
 TEST_CASE("oblique_decompose_scaled preserves the real tilt magnitude", "[fusion][tilt_azimuth]") {
     const Vec3 ref{0.0f, 0.0f, 1.0f};
     Vec3 u{}, v{};
@@ -316,27 +314,20 @@ TEST_CASE("oblique_decompose_scaled preserves the real tilt magnitude", "[fusion
     REQUIRE(recovered_mag == Approx(20.0f * kDeg).margin(1e-4));
 }
 
-// Regression check against the real ELBOW_FLEXION overshoot this function
-// was built to fix (SESSION_LOG.md 2026-09-04, first found against an earlier
-// single-shot capture where a real ~16.2deg shoulder drift blew up to a
-// ~35deg pitch_equiv under plain oblique_decompose scaled by the
-// calibration poses' own tilt). Same real calibration basis as
-// src/mujoco_bridge_demo.cpp's hardcoded constants (tools/mujoco_bridge/
-// raw_imu_calibration.json, 6-pose x 5-repeat capture, 2026-09-05) --
-// expected values cross-checked independently in numpy, not hand-derived.
-// This capture's own ELBOW_FLEXION drift is smaller (~6.4deg, real
-// session-to-session variation in how still the upper arm was held) --
-// the property under test is still "output magnitude == real raw tilt,
-// not inflated", just at this session's own real numbers.
-TEST_CASE("oblique_decompose_scaled against real ELBOW_FLEXION data: no more overshoot", "[fusion][tilt_azimuth]") {
+// oblique_decompose_scaled on the real ELBOW_FLEXION reading (POSES in
+// tools/mujoco_bridge/test_imu_to_mujoco.py, same basis as
+// src/mujoco_bridge_demo.cpp): the upper arm drifted 0.111 rad (6.4deg)
+// from REST while the elbow bent, and the output's magnitude equals that
+// drift instead of exceeding it.
+TEST_CASE("oblique_decompose_scaled against real ELBOW_FLEXION data: magnitude equals the real tilt", "[fusion][tilt_azimuth]") {
     const Vec3 ref{0.96756683f, -0.24536111f, -0.06010292f};
     const Vec3 fwd_ref{0.23614663f, -0.53617526f, 0.81040166f};
     const Vec3 abd_ref{0.11104646f, -0.91944181f, 0.37722067f};
     auto basis = make_oblique_basis(ref.x, ref.y, ref.z, fwd_ref.x, fwd_ref.y, fwd_ref.z,
                                      abd_ref.x, abd_ref.y, abd_ref.z);
 
-    // Raw (unnormalized) ELBOW_FLEXION shoulder reading -- oblique_decompose_scaled
-    // normalizes internally, same convention as tilt_azimuth().
+    // Raw (unnormalized) ELBOW_FLEXION shoulder reading: oblique_decompose_scaled
+    // normalizes it itself, unlike tilt_azimuth() and oblique_decompose().
     const Vec3 elbow_flexion_raw{0.995489f, -0.140029f, -0.086466f};
     auto scaled = oblique_decompose_scaled(basis, elbow_flexion_raw.x, elbow_flexion_raw.y, elbow_flexion_raw.z);
     REQUIRE(scaled.fwd == Approx(0.02821f).margin(2e-3));
@@ -344,5 +335,5 @@ TEST_CASE("oblique_decompose_scaled against real ELBOW_FLEXION data: no more ove
 
     const float mag = std::sqrt(scaled.fwd * scaled.fwd + scaled.abd * scaled.abd);
     REQUIRE(mag == Approx(0.11131f).margin(2e-3)); // the real raw tilt -- must not be exceeded
-    REQUIRE(mag < 0.2f); // well under what an unscaled oblique_decompose overshoot would give
+    REQUIRE(mag < 0.2f); // coarse: an unscaled oblique_decompose gives 0.189 on this reading
 }
