@@ -134,10 +134,9 @@ def run_basic_checks() -> tuple:
     print(f"[{'OK  ' if stlink_ok else 'FAIL'}] ST-Link enumerated over USB")
     all_ok = all_ok and stlink_ok
 
-    # FTDI (FT232RL) replaced the CP2102 2026-09-11 -- see
-    # project_bootloader_requires_power_cycle memory / SESSION_LOG.md's 2026-09-10
-    # handoff for why (CP2102's known firmware lockup bug). Both substrings
-    # kept so this still works if a CP2102 is ever plugged in again.
+    # Passes with the FT232RL (FTDI) that firmware/README.md lists, or with
+    # a CP2102 (Silicon Labs), which tools/usb_serial_port.py also accepts
+    # despite its known lockup (SESSION_LOG.md, 09-08 to 09-11).
     ttl_ok = check_usb_device("Silicon Labs", "FTDI")
     print(f"[{'OK  ' if ttl_ok else 'FAIL'}] USB-TTL (FT232RL/FTDI or CP2102/Silicon Labs) enumerated over USB")
     all_ok = all_ok and ttl_ok

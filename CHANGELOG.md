@@ -61,6 +61,11 @@ versions follow [Semantic Versioning](https://semver.org/). What was verified on
   - `CMakeLists.txt` called the CSV-replay demo a twin of the firmware loop; its `shoulder_pitch`/`shoulder_roll` and
     grip are an older version of the control logic (its elbow angle matches the firmware's).
   - The README's tools table did not list `check_hardware_ready.py --live-check`.
+  - `check_hardware_ready.py`'s USB-TTL comment pointed to a note outside the repository and to a SESSION_LOG entry
+    that does not exist; it now cites the 09-08 to 09-11 entry.
+  - `run_demo_live.py`'s serial reader comment said reading raw bytes copes better with a disconnect and reconnect; a
+    disconnect stops the reader (`SerialException`), and the MuJoCo viewer loop then ends the demo. The comment now
+    says what `split_lines()` does.
 
 ## [1.4.1] — 2026-10-10
 

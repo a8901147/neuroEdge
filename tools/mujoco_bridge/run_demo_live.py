@@ -765,11 +765,9 @@ def split_lines(buf, chunk):
 
 
 def reader_thread_main(ser, latest):
-    # Read raw bytes and split on the firmware's own \r\n line ending
-    # rather than iterating the pyserial object directly -- matches
-    # tools/watch_myoware_uart.py's established pattern for this project's
-    # UART output, which is more robust to a mid-line disconnect/reconnect
-    # than relying on pyserial's own line iteration.
+    # Reads raw bytes and splits them on the firmware's \r\n with
+    # split_lines(): a line that arrives across several ser.read() calls
+    # is parsed once its \r\n arrives.
     buf = b""
     # Edge-triggered like [STALE]/[OK] below: completions is
     # deliberately excluded from this key since it fluctuates by design
