@@ -1,14 +1,18 @@
 """IMU-signal -> MuJoCo integration test. Feeds the real arm poses in POSES as
 raw MPU6050 readings through the C++ decode (src/mujoco_bridge_demo.cpp),
-maps the decoded values to MuJoCo ctrl with run_demo_live.py's formulas
-(to_ctrl below) and checks where the model's wrist ends up.
-test_arm_kinematics.py and test_arm_workspace.py set the model's joints
-directly and never touch sensor data.
+maps the decoded values to ctrl values with to_ctrl() below, a copy of the
+formulas run_demo_live.py applies, sets those values as the model's joint
+angles (qpos, mj_forward) and checks where the wrist ends up. Neither
+kinematics test reads sensor data: test_arm_kinematics.py sets ctrl and
+steps the model (mj_step), test_arm_workspace.py sets joint angles (qpos,
+mj_forward).
 
 It catches, before the hardware is involved, a decode that does not tell a
-forward raise from an abduction, and a wrong sign in the Data->ctrl mapping
-(for example, a positive pitch that swings the model's arm behind the
-shoulder instead of in front).
+forward raise from an abduction, and a decoded sign that moves the model the
+wrong way (for example, a forward raise that swings the model's arm behind
+the shoulder instead of in front). A sign change made only in
+run_demo_live.py is not caught: to_ctrl() copies its formulas instead of
+calling them.
 
 The shoulder is read from pitch_equiv= / roll_equiv=: tilt_azimuth.hpp's
 oblique_decompose_scaled on the calibration basis in
@@ -67,7 +71,11 @@ POSES = {
 }
 POSE_ORDER = list(POSES.keys())
 
-HOLD_TICKS = 1000  # >> the filter's ~500-tick convergence time constant at kDt=0.001s (1kHz)
+# pitch_equiv=, roll_equiv= and elbow= are computed from each raw sample and
+# need no settling. HOLD_TICKS is 20 times the ~50-tick time constant
+# (alpha 0.98 at 1 kHz) of the ComplementaryFilter behind
+# shoulder_pitch=/shoulder_roll=, which this test does not check.
+HOLD_TICKS = 1000
 LINE_RE = re.compile(
     r"elbow=(?P<elbow>[-\d.eE+]+) "
     r"pitch_equiv=(?P<pitch_equiv>[-\d.eE+]+) roll_equiv=(?P<roll_equiv>[-\d.eE+]+)"
@@ -75,10 +83,8 @@ LINE_RE = re.compile(
 
 
 def write_fixture_csv(path):
-    """Each pose in POSE_ORDER held for HOLD_TICKS ticks back-to-back --
-    long enough for the complementary filter to fully settle within each
-    segment, so the LAST row of each segment is a clean, deterministic
-    steady-state reading."""
+    """Each pose in POSE_ORDER held for HOLD_TICKS ticks back-to-back (see
+    HOLD_TICKS for why the fields this test reads need no settling)."""
     with open(path, "w", newline="") as f:
         # lineterminator="\n": csv's default "\r\n" leaves a trailing \r on
         # each line that CsvSignalProvider's C++ parser (std::getline splits
@@ -100,7 +106,7 @@ def write_fixture_csv(path):
 def run_decode(csv_path):
     """Runs the real C++ decode binary against the fixture, returns
     {pose_name: (pitch_equiv, roll_equiv, elbow)} using the LAST line of
-    each pose's HOLD_TICKS segment -- i.e. its settled reading."""
+    each pose's HOLD_TICKS segment."""
     if not CPP_BINARY.exists():
         raise SystemExit(
             f"bridge binary not found: {CPP_BINARY}\n"

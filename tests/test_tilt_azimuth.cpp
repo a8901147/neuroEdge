@@ -1,19 +1,16 @@
-// Verifies the tilt/azimuth replacement for complementary_filter.hpp's
-// accel_pitch_angle, which a real hardware session (2026-09-04, see git
-// history / SESSION_LOG.md) showed folding back past +-90deg -- two genuinely
-// different real rotations (e.g. a forward-raise and a backward-extension)
-// could decode to the identical pitch. Tested purely against known physics
-// (synthetic unit vectors at known tilt/azimuth), the same
-// sensor-format-independent way test_complementary_filter.cpp is -- see
-// that file's own top-of-file rationale.
+// Tests tilt_azimuth.hpp (its header explains why it decodes relative to
+// the REST reading). The two test cases named "against real ..." use
+// readings from tools/mujoco_bridge/test_imu_to_mujoco.py's POSES; the
+// rest use synthetic vectors whose correct result is known by
+// construction, the same sensor-format-independent way
+// test_complementary_filter.cpp is tested -- see that file's own
+// top-of-file rationale.
 //
-// Directly answers "does this cover hang-down / forward-raise / front-left
-// raise / front-right raise, and everything past 90deg that broke the old
-// formula" with a real, checkable test rather than an assertion in
-// conversation: FULL_ROM_SWEEP below sweeps tilt from 0 to 170deg (short of
-// the one physically-unreachable singularity, a full fold-back at 180deg)
-// at each of six azimuth directions spanning the full circle, and checks
-// exact recovery at every single point.
+// The sweep test below goes from 0deg tilt (hang-down) to 170deg, short
+// of the singularity at 180deg, where the reading is opposite REST (the
+// upper arm straight overhead), at six azimuths spanning the full circle,
+// and checks tilt, and azimuth where tilt > 0, to within 1e-3 rad at
+// every point.
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -131,20 +128,19 @@ TEST_CASE("tilt_azimuth: hang-down, forward, front-left, front-right all decode 
         REQUIRE(result.azimuth == Approx(true_azimuth).margin(1e-4));
     }
 
-    SECTION("forward raise vs backward extension (azimuth=180deg) are NOT confused -- the exact 2026-09-04 bug") {
+    SECTION("forward raise vs backward extension (azimuth=180deg) are NOT confused") {
         Vec3 forward = synthesize(ref, u, v, 110.0f * kDeg, 0.0f);
         Vec3 backward = synthesize(ref, u, v, 90.0f * kDeg, 180.0f * kDeg);
         auto rf = tilt_azimuth(forward.x, forward.y, forward.z, ref.x, ref.y, ref.z, u.x, u.y, u.z, v.x, v.y, v.z);
         auto rb = tilt_azimuth(backward.x, backward.y, backward.z, ref.x, ref.y, ref.z, u.x, u.y, u.z, v.x, v.y, v.z);
-        // Old formula's exact failure mode: these decoded to the SAME
-        // pitch. Here, tilt alone doesn't distinguish direction (by
-        // design -- tilt is magnitude-only), but azimuth must clearly
-        // separate them.
+        // Tilt alone doesn't distinguish direction (by design -- tilt is
+        // magnitude-only), so azimuth must separate them by more than
+        // 90deg.
         REQUIRE(std::abs(rf.azimuth - rb.azimuth) > (std::numbers::pi_v<float> / 2.0f));
     }
 }
 
-TEST_CASE("tilt_azimuth full ROM sweep: no ambiguity anywhere in a real shoulder's reachable range", "[fusion][tilt_azimuth]") {
+TEST_CASE("tilt_azimuth sweep: no ambiguity from 0 to 170deg tilt", "[fusion][tilt_azimuth]") {
     Vec3 ref{0.6f, -0.3f, 0.74f};
     float mag = std::sqrt(ref.x * ref.x + ref.y * ref.y + ref.z * ref.z);
     ref = {ref.x / mag, ref.y / mag, ref.z / mag};
@@ -153,16 +149,13 @@ TEST_CASE("tilt_azimuth full ROM sweep: no ambiguity anywhere in a real shoulder
 
     constexpr float kDeg = std::numbers::pi_v<float> / 180.0f;
     // Six azimuth directions spanning the full circle (forward, front-left,
-    // left, back, right, front-right) -- not just the four named in
-    // conversation, to also cover pure left/right and backward.
+    // left, back, right, front-right).
     const float azimuths_deg[] = {0.0f, 45.0f, 90.0f, 180.0f, -90.0f, -45.0f};
 
     for (float az_deg : azimuths_deg) {
         const float true_azimuth = az_deg * kDeg;
-        // 0..170deg: real shoulder ROM (flexion up to ~180deg, this
-        // project's own anatomical reference elsewhere) short of the one
-        // genuine, physically-unreachable singularity at a full 180deg
-        // fold-back onto the reference direction itself.
+        // 0..170deg, short of the singularity at 180deg, where the reading
+        // is opposite ref.
         for (int tilt_deg = 0; tilt_deg <= 170; tilt_deg += 5) {
             const float true_tilt = static_cast<float>(tilt_deg) * kDeg;
             Vec3 a = synthesize(ref, u, v, true_tilt, true_azimuth);
@@ -190,9 +183,9 @@ TEST_CASE("tilt_azimuth full ROM sweep: no ambiguity anywhere in a real shoulder
 // see this file's include for why assuming fwd/abd are perpendicular
 // doesn't hold for a real shoulder. These fixtures are deliberately NOT
 // perpendicular (fwd at tilt=70deg/azimuth=0deg, abd at tilt=80deg/
-// azimuth=25deg -- only 25deg apart, similar order of magnitude to the
-// ~29deg found on real hardware) to prove the math handles an oblique
-// basis correctly, not just the convenient orthogonal case.
+// azimuth=25deg -- only 25deg apart, close to the 28deg and 36deg of the
+// real captures cited in tilt_azimuth.hpp) to prove the math handles an
+// oblique basis correctly, not just the convenient orthogonal case.
 TEST_CASE("oblique_decompose recovers exact coordinates in a non-orthogonal basis", "[fusion][tilt_azimuth]") {
     const Vec3 ref{0.0f, 0.0f, 1.0f};
     Vec3 u{}, v{};
@@ -220,11 +213,12 @@ TEST_CASE("oblique_decompose recovers exact coordinates in a non-orthogonal basi
     REQUIRE(at_abd.fwd == Approx(0.0f).margin(1e-4));
     REQUIRE(at_abd.abd == Approx(1.0f).margin(1e-4));
 
-    // A non-anchor combination (0.3*pf + 0.7*pa, offset back onto the unit
-    // sphere by adding ref) must recover exactly (0.3, 0.7) -- verifies the
-    // Gram-matrix solve itself, not just the two trivial anchor cases.
-    // (Expected value cross-checked independently in numpy at double
-    // precision; not hand-derived.)
+    // A non-anchor point must recover its coordinates too -- this checks
+    // the Gram-matrix solve itself, not just the two trivial anchor cases.
+    // v_mid = ref + 0.3*pf + 0.7*pa (pf, pa: this fixture's calibration
+    // readings projected onto the tangent plane at ref). The projection
+    // removes the ref term, leaving exactly 0.3*pf + 0.7*pa, so v_mid
+    // decodes to (0.3, 0.7) although |v_mid| = 1.38, not 1.
     const Vec3 v_mid{-0.291338419f, 0.906685041f, 1.0f};
     auto at_mid = oblique_decompose(basis, v_mid.x, v_mid.y, v_mid.z);
     REQUIRE(at_mid.fwd == Approx(0.3f).margin(1e-4));
@@ -253,17 +247,18 @@ TEST_CASE("oblique_decompose against real captured shoulder data: signs match an
     REQUIRE(at_abd.fwd == Approx(0.0f).margin(1e-3));
     REQUIRE(at_abd.abd == Approx(1.0f).margin(1e-3));
 
-    // BACKWARD_EXTENSION: real captured direction, roughly opposite
-    // FORWARD_RAISE -- must come out fwd-negative. It also picks up a
-    // large abd component (documented cross-talk, not a bug).
+    // BACKWARD_EXTENSION: real captured direction, 127deg from
+    // FORWARD_RAISE around REST, 53deg short of the opposite (180deg) --
+    // must come out fwd-negative. It also picks up a large abd component
+    // (+0.94 against fwd -1.18): cross-talk from that 53deg, not a bug.
     const Vec3 backward{0.62289630f, -0.43870541f, -0.64771734f};
     auto at_backward = oblique_decompose(basis, backward.x, backward.y, backward.z);
     REQUIRE(at_backward.fwd < 0.0f);
 
     // ADDUCTION_RIGHT: real captured direction -- must come out
-    // abd-negative (opposing ABDUCTION_LEFT), matching the azimuth finding
-    // that its direction leans toward FORWARD_RAISE rather than being a
-    // clean opposite of ABDUCTION_LEFT.
+    // abd-negative (opposing ABDUCTION_LEFT). Around REST it lies 11deg
+    // past FORWARD_RAISE, away from ABDUCTION_LEFT, rather than opposite
+    // ABDUCTION_LEFT, so it also comes out fwd-positive (+0.78; abd -0.20).
     const Vec3 adduction{0.76694865f, -0.38367021f, 0.51438016f};
     auto at_adduction = oblique_decompose(basis, adduction.x, adduction.y, adduction.z);
     REQUIRE(at_adduction.abd < 0.0f);
@@ -303,10 +298,10 @@ TEST_CASE("oblique_decompose_scaled preserves the real tilt magnitude", "[fusion
     REQUIRE(at_abd.fwd == Approx(0.0f).margin(1e-4));
     REQUIRE(at_abd.abd == Approx(80.0f * kDeg).margin(1e-4));
 
-    // Off-axis direction (partway between fwd and abd, at a real tilt much
-    // smaller than either calibration pose's own tilt): the defining
+    // Off-axis direction (azimuth 40deg, past abd's 25deg, at a real tilt
+    // much smaller than either calibration pose's own tilt): the defining
     // property is that the OUTPUT'S total magnitude must equal the real
-    // tilt exactly, unlike raw oblique_decompose scaled by a fixed
+    // tilt (to 1e-4 rad), unlike raw oblique_decompose scaled by a fixed
     // per-axis constant, which can overshoot it.
     const Vec3 off_axis = synthesize(ref, u, v, 20.0f * kDeg, 40.0f * kDeg);
     auto at_off = oblique_decompose_scaled(basis, off_axis.x, off_axis.y, off_axis.z);
@@ -335,5 +330,7 @@ TEST_CASE("oblique_decompose_scaled against real ELBOW_FLEXION data: magnitude e
 
     const float mag = std::sqrt(scaled.fwd * scaled.fwd + scaled.abd * scaled.abd);
     REQUIRE(mag == Approx(0.11131f).margin(2e-3)); // the real raw tilt -- must not be exceeded
-    REQUIRE(mag < 0.2f); // coarse: an unscaled oblique_decompose gives 0.189 on this reading
+    // Coarse bound. The coefficient scaling (fwd * tilt_fwd, abd * tilt_abd)
+    // gives 0.189 here, which passes it; the check above rejects 0.189.
+    REQUIRE(mag < 0.2f);
 }

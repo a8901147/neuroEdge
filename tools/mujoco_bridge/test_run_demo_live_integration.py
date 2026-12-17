@@ -1,23 +1,20 @@
-"""Integration test for run_demo_live.py's actual live pipeline: raw
-shoulder/elbow readings -> BASELINE/FORWARD/LEFT_TWIST oblique-basis decode
--> raw-domain EMA smoothing -> rate-limited ctrl -> real MuJoCo forward
-kinematics. Mirrors test_imu_to_mujoco.py's role (that file integration-
-tests src/mujoco_bridge_demo.cpp's C++ CSV-replay path and its own,
-deliberately-untouched REST/FORWARD_RAISE/ABDUCTION_LEFT calibration) but
-for the Python live-hardware path and this session's BASELINE/FORWARD/
-LEFT_TWIST calibration instead -- that combination (today's calibration
-pivot + the rate limiter/EMA smoothing added the same session) had zero
-coverage above the level of individual functions before this file:
-test_run_demo_live_math.py checks each function in isolation, this checks
-them wired together the same way main()'s loop actually calls them.
+"""Integration test for run_demo_live.py's live pipeline, from raw readings
+to the MuJoCo model. LiveLoopState.tick() below repeats the live loop's
+steps with run_demo_live.py's own functions: EMA smoothing of the raw
+shoulder vector and elbow reading (ema_step), the BASELINE/FORWARD/
+LEFT_TWIST oblique-basis decode (oblique_decompose_scaled), the ctrl
+mapping with clamping to the joint ranges (clamp) and the rate limit
+(rate_limit_step); hold_pose() then sets ctrl and steps the model
+(mj_step). A change made only to the live loop is not caught here.
+test_run_demo_live_math.py checks each function in isolation; this checks
+them chained. test_imu_to_mujoco.py chains the C++ decode instead
+(src/mujoco_bridge_demo.cpp's CSV replay, with its own
+REST/FORWARD_RAISE/ABDUCTION_LEFT calibration), a copy of the ctrl
+formulas and the model's joint angles (qpos, mj_forward).
 
-Uses SYNTHETIC but PHYSICALLY-PLAUSIBLE raw vectors (real captured
-calibration data lives in shoulder_calibration.json, which is gitignored
--- a committed test can't depend on it being present). The synthetic
-BASELINE/FORWARD/LEFT_TWIST directions are deliberately NOT 90deg
-apart (~55deg here),
-mirroring this session's real finding that these directions aren't
-orthogonal on a real body.
+Uses synthetic raw vectors in which FORWARD and LEFT_TWIST are 44deg apart
+around BASELINE, not 90deg; in a real capture,
+data/shoulder_calibration_golden_2026-09-13.json, they are 28deg apart.
 
 Usage:
     python3 tools/mujoco_bridge/test_run_demo_live_integration.py
@@ -38,10 +35,9 @@ SCENE_XML = REPO_ROOT / "tools" / "mujoco_bridge" / "arm_hand_scene.xml"
 # mostly along local -Z of the sensor's own frame here, but the pipeline
 # never assumes any particular axis meaning, only real captured
 # directions), FORWARD is a large tilt away from it, LEFT_TWIST is a
-# different large tilt only ~55deg from FORWARD (not 90deg) -- same
-# non-orthogonal-on-purpose shape as the real captured twist-check data
-# (real LEFT_TWIST/RIGHT_TWIST turned out clearly separable via ay's sign,
-# which this fixture also preserves).
+# different large tilt 39deg from FORWARD (44deg around BASELINE, not
+# 90deg). As in the real capture data/shoulder_calibration_golden_2026-09-13.json,
+# LEFT_TWIST and RIGHT_TWIST differ in the sign of ay.
 BASELINE_RAW = (0.02, 0.05, 0.98)
 FORWARD_RAW = (0.75, 0.10, 0.60)
 LEFT_TWIST_RAW = (0.55, 0.65, 0.35)
@@ -58,11 +54,13 @@ HOLD_TICKS = 1500
 
 
 class LiveLoopState:
-    """Re-implements exactly the per-tick sequence main()'s while loop
-    runs (raw EMA -> oblique decode -> ctrl mapping -> rate limit),
-    calling the SAME functions run_demo_live.py's real loop calls, in the
-    same order -- not a reimplementation of their logic, just the wiring
-    around them, so this test exercises what actually runs live."""
+    """Repeats by hand the per-tick sequence of main()'s while loop (raw
+    EMA -> oblique decode -> ctrl mapping -> rate limit), in the same
+    order. The functions and constants are run_demo_live.py's own; the
+    wiring between them, including the ctrl mapping formulas, is a copy,
+    so a change made only to that loop is not caught here. The EMA
+    always uses RAW_SMOOTHING_ALPHA, the alpha main() takes from
+    select_raw_smoothing_alpha() when not gripping."""
 
     def __init__(self, shoulder_basis, zero_elbow):
         self.shoulder_basis = shoulder_basis

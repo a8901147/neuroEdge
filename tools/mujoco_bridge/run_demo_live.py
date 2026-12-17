@@ -384,24 +384,15 @@ def calibration_tilt_deg(ref_raw, raw):
 
 
 # Pure-Python port of include/edgeneuro/fusion/tilt_azimuth.hpp's
-# make_oblique_basis()/oblique_decompose() -- keep any change to the math in
-# both places in sync. Replaces this file's old approach (subtract a single
-# zero-pose reading from firmware's ComplementaryFilter-decoded
-# shoulder_pitch/shoulder_roll, see the removed wrap_angle_delta and its
-# comment in git history) because that decode has two independent real
-# problems found 2026-09-03/04 (SESSION_LOG.md): the gyro
-# integration it depends on drifts multiple radians with zero corresponding
-# accelerometer change, and its accel-only formula folds back past +-90deg
-# so two genuinely different poses (e.g. forward-raise vs backward-
-# extension) can decode to the same value. tilt_azimuth.hpp's approach
-# fixes both by working from the raw accelerometer vector directly (no
-# gyro) and centering on the real REST reading (no fixed-formula fold-
-# back) -- but the further step of splitting that into two independent
-# pitch/roll-like numbers can't assume FORWARD_RAISE and ABDUCTION_LEFT are
-# perpendicular (real capture, 2026-09-04: only ~29deg apart, confirmed
-# reproducible, not measurement noise -- see SESSION_LOG.md), hence solving against
-# the two REAL calibration directions (oblique, not assumed-orthogonal)
-# below instead of a fixed cos/sin split.
+# make_oblique_basis(), oblique_decompose() and oblique_decompose_scaled()
+# -- keep any change to the math in both places in sync. The shoulder is
+# decoded from the raw accelerometer vector, so no gyro integration can
+# drift, and relative to the BASELINE reading, so no fixed-frame formula
+# folds back past +-90deg. The two calibration directions are not assumed
+# perpendicular: in data/shoulder_calibration_golden_2026-09-13.json,
+# FORWARD and LEFT_TWIST are 28deg apart around BASELINE. So the decode
+# solves against both measured directions (an oblique basis) instead of a
+# fixed cos/sin split.
 def _normalize3(v):
     mag = math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
     return (v[0] / mag, v[1] / mag, v[2] / mag)
@@ -418,10 +409,12 @@ def _project_onto_tangent_plane(v, ref):
 
 def make_oblique_basis(ref_raw, fwd_raw, abd_raw):
     """ref_raw/fwd_raw/abd_raw: raw (not-yet-normalized) calibration
-    readings for REST/FORWARD_RAISE/ABDUCTION_LEFT. Returns a dict consumed
-    by oblique_decompose(), plus the two calibration poses' own tilt angles
-    (radians, via acos) so the caller can scale the dimensionless fwd/abd
-    coefficients back into real angle-equivalents."""
+    readings of the reference pose and the two direction poses (this file
+    passes BASELINE, FORWARD and LEFT_TWIST). Returns a dict consumed by
+    oblique_decompose(), plus the two calibration poses' own tilt angles
+    (radians, via acos): fwd * tilt_fwd is the real angle at the fwd
+    calibration reading but can overstate it elsewhere (see
+    oblique_decompose_scaled)."""
     ref = _normalize3(ref_raw)
     fwd = _normalize3(fwd_raw)
     abd = _normalize3(abd_raw)
@@ -442,8 +435,8 @@ def make_oblique_basis(ref_raw, fwd_raw, abd_raw):
 
 def oblique_decompose(basis, accel_raw):
     """accel_raw: raw (not-yet-normalized) live accelerometer reading.
-    Returns (fwd, abd) coefficients -- 1.0 means "exactly as far in that
-    direction as its calibration reading", 0.0 means "at REST"."""
+    Returns (fwd, abd) coefficients: (1, 0) at the fwd calibration reading,
+    (0, 1) at the abd one, (0, 0) at the reference reading."""
     accel = _normalize3(accel_raw)
     p = _project_onto_tangent_plane(accel, basis["ref"])
     b1 = _dot3(p, basis["pf"])
@@ -454,17 +447,15 @@ def oblique_decompose(basis, accel_raw):
 
 
 def oblique_decompose_scaled(basis, accel_raw):
-    """Fixes a real overshoot in oblique_decompose()'s "coefficient times
-    its calibration pose's own tilt" scaling: exact AT that pose, but for
-    an off-axis reading it can badly overshoot the real angle (found on
-    real hardware 2026-09-05: pitch_equiv/roll_equiv growing past +-3rad --
-    impossible for a real shoulder -- during ordinary live tracking; also
-    found earlier, offline, in a real ~16deg ELBOW_FLEXION drift that blew
-    up to ~35deg -- same bug, same fix, this port just didn't exist yet
-    when the C++ side (tilt_azimuth.hpp) got it first). Keeps the oblique
-    decomposition for DIRECTION only, and substitutes the independently-
-    measured real tilt (acos-based, physically exact, can't exceed pi) for
-    MAGNITUDE, so total output magnitude can never exceed the real tilt."""
+    """Port of tilt_azimuth.hpp's oblique_decompose_scaled(). Scaling
+    oblique_decompose()'s coefficients by each calibration pose's own tilt
+    gives the real angle AT that pose but can overstate it elsewhere
+    (tilt_azimuth.hpp's comment above oblique_decompose_scaled has a
+    measured example). This keeps the oblique decomposition for DIRECTION
+    only, and substitutes the independently-measured real tilt (acos-based,
+    can't exceed pi) for MAGNITUDE, so total output magnitude can never
+    exceed the real tilt. accel_raw need not be unit length, but must not
+    be the zero vector: _normalize3 divides by its length."""
     accel = _normalize3(accel_raw)
     dot_ref = clamp(_dot3(accel, basis["ref"]), -1.0, 1.0)
     tilt = math.acos(dot_ref)
@@ -2335,13 +2326,11 @@ def main():
                     data.ctrl[grip_actuator_ids[name]] = grip * GRIP_SCALE * upper_range
                 # oblique_decompose_scaled gives a radian-equivalent whose
                 # magnitude is bounded by the real measured tilt (see its
-                # own docstring -- the plain "coefficient times the
-                # calibration pose's own tilt" version overshot badly for
-                # off-axis readings, confirmed on real hardware). No
-                # wrap_angle_delta needed here (unlike the old
-                # ComplementaryFilter-decoded values this replaces): this
-                # is a linear projection + acos, no atan2 branch cut to
-                # wrap around.
+                # docstring: scaling the coefficients by each calibration
+                # pose's own tilt instead can overstate the angle away from
+                # the calibration poses). No angle unwrapping is needed:
+                # this is a linear projection + acos, with no atan2 branch
+                # cut to wrap around.
                 # shoulder_raw can't still be None here: main() already
                 # blocked until the first raw reading arrived, before
                 # calibration, and LatestSample never resets it afterward.
