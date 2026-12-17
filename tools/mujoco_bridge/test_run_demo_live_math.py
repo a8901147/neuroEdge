@@ -328,11 +328,11 @@ class ObliqueBasisTest(unittest.TestCase):
         self.assertAlmostEqual(abd, 80.0 * deg, places=3)
 
     def test_scaled_off_axis_magnitude_matches_real_tilt_not_overshoot(self):
-        # The whole point of oblique_decompose_scaled over plain
-        # oblique_decompose: a real ~16deg shoulder drift once decoded to
-        # ~35deg pitch_equiv with the unscaled version. Here: a real 20deg
-        # tilt must decode to a total output magnitude of exactly 20deg,
-        # not something larger.
+        # oblique_decompose_scaled's output magnitude is the real tilt,
+        # whereas scaling oblique_decompose's coefficients by the
+        # calibration tilts can overstate it off the calibration poses. A
+        # real 20deg tilt (azimuth 40deg, off both calibration axes) must
+        # decode to a total output magnitude of 20deg, not something larger.
         deg = math.pi / 180.0
         off_axis = _synthesize(self.ref, self.u, self.v, 20.0 * deg, 40.0 * deg)
         fwd, abd = rdl.oblique_decompose_scaled(self.basis, off_axis)

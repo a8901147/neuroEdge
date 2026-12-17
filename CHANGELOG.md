@@ -80,6 +80,28 @@ versions follow [Semantic Versioning](https://semver.org/). What was verified on
     the angle between the two IMUs' gravity vectors does not depend on the sensor frames; as the firmware's comment
     says, that angle equals the elbow angle only when the two frames coincide with the arm straight and the elbow's
     axis is horizontal.
+  - The shoulder decode comments in `tilt_azimuth.hpp`, `test_tilt_azimuth.cpp` and `run_demo_live.py` cited
+    SESSION_LOG for 2026-09-04 measurements that its 09-01 → 09-05 entry does not record; they and
+    `test_run_demo_live_math.py` quoted numbers that the committed data do not support. The numbers now come from that
+    data: the two calibration directions are 36° apart in `test_imu_to_mujoco.py`'s `POSES` and 28° apart in
+    `data/shoulder_calibration_golden_2026-09-13.json`, not ~29°; on the ELBOW_FLEXION reading in `POSES`, scaling the
+    coefficients by the calibration tilts gives 10.8° for a 6.4° tilt, not ~35° for ~16°. The `tilt_azimuth.hpp`
+    header no longer says that ISB's Y-X-Y shoulder sequence locks at 90° elevation (a Y-X-Y sequence is singular at
+    0° and 180°).
+  - `tilt_azimuth.hpp` and `test_tilt_azimuth.cpp` called the reading opposite REST (tilt 180°) physically
+    unreachable; with REST hanging down it is the upper arm straight overhead, at the end of a shoulder's range.
+    `tilt_azimuth.hpp` also said the azimuth is undefined only at tilt 0 and is returned as 0 there; it is also
+    undefined at 180°, and `atan2` returns an arbitrary angle at both. A vector in `test_tilt_azimuth.cpp` said to
+    lie on the unit sphere has length 1.38.
+  - `test_imu_to_mujoco.py` said it catches a wrong sign in `run_demo_live.py`'s ctrl mapping, which its `to_ctrl()`
+    copies rather than calls; described both kinematics tests as working the same way (`test_arm_kinematics.py` sets
+    ctrl and steps the model, `test_arm_workspace.py` sets joint angles); and gave the ComplementaryFilter a
+    ~500-tick time constant (about 50 ticks at alpha 0.98 and 1 kHz). Two of its docstrings called the rows it checks
+    settled filter output; the fields it checks do not go through the filter.
+  - `test_run_demo_live_integration.py` said real calibration data is gitignored
+    (`data/shoulder_calibration_golden_2026-09-13.json` is committed), that its synthetic FORWARD and LEFT_TWIST are
+    ~55° apart (they are 39° apart), and that it exercises what actually runs live (it calls the real functions but
+    copies the loop that wires them). It also listed the EMA smoothing after the decode; it runs before.
 
 ## [1.4.1] — 2026-10-10
 

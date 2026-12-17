@@ -4,35 +4,31 @@
 
 namespace edgeneuro {
 
-// Replaces a fixed-world-frame Euler decomposition (e.g.
-// atan2(-accel_x, sqrt(accel_y^2+accel_z^2)), see complementary_filter.hpp's
-// accel_pitch_angle) with one centered on wherever the sensor's REST pose
-// actually is. A 2D coordinate chart on a sphere always has some
-// unavoidable singularity (a real accelerometer's gravity reading only
-// ever traces a sphere) -- the point of centering on the rest reading
-// isn't to eliminate that singularity, it's to PLACE it somewhere
-// anatomically unreachable (opposite rest -- a shoulder folded completely
-// backward on itself) instead of wherever a fixed-frame formula happens to
-// land, which a real mount can sit uncomfortably close to. See git
-// history / SESSION_LOG.md 2026-09-04 for the real hardware session (a forward-
-// raise and backward-extension decoding to the wrong relative sign) this
-// was found from, and the biomechanics literature (ISB's YXY Euler
-// sequence for the shoulder gimbal-locking at 90deg elevation; the
-// published "Tilt-and-Torsion" alternative this mirrors the tilt/azimuth
-// half of) that independently arrives at the same shape of fix.
+// Decodes an accelerometer reading relative to wherever the sensor's REST
+// reading actually is, instead of with a fixed-frame Euler formula such as
+// pitch = atan2(-accel_x, sqrt(accel_y^2+accel_z^2)), which folds back past
+// +-90deg (two different poses give the same pitch). A 2D coordinate chart
+// on a sphere always has some unavoidable singularity (the direction of an
+// accelerometer's gravity reading lies on a sphere) -- the point of
+// centering on the rest reading isn't to eliminate that singularity, it's
+// to PLACE it opposite rest (with REST hanging down: the upper arm
+// straight overhead, at the end of a shoulder's range) instead of
+// wherever a fixed-frame formula happens to land, which a real mount can
+// sit uncomfortably close to.
 //
 // tilt: angle between the current accel reading and the reference
 // (rest) accel reading, in [0, pi] radians. 0 = exactly at rest;
-// increases moving away from rest in ANY direction. No singularity
-// anywhere in a real shoulder's reachable range (would only reach pi at a
-// physically impossible full fold-back).
+// increases moving away from rest in ANY direction. Reaches pi only
+// opposite rest (with REST hanging down: the upper arm straight overhead,
+// at the end of a shoulder's range).
 //
 // azimuth: which direction (around the reference vector) the tilt is
-// toward, in (-pi, pi]. 0 = toward basis_u; +pi/2 = toward basis_v.
-// Undefined (returned as 0 by convention, not NaN) only exactly at
-// tilt=0, same as compass bearing being meaningless exactly at a pole --
-// not a practical problem since "which direction" has no meaning when
-// there's no tilt to have a direction.
+// toward, in [-pi, pi] (std::atan2's range). 0 = toward basis_u; +pi/2 =
+// toward basis_v. Like a compass bearing at a pole, it is undefined at
+// tilt=0 and at tilt=pi: there the reading's components along basis_u and
+// basis_v are only rounding error, so atan2 returns an arbitrary angle
+// (never NaN), and close to either point a small change in the reading
+// can swing it by up to pi.
 //
 // All inputs must be pre-normalized (unit length) by the caller.
 // basis_u/basis_v must be perpendicular to `ref` and to each other (see
@@ -109,26 +105,20 @@ void orthonormal_basis_perpendicular_to(
 
 // tilt_azimuth()'s azimuth assumes whatever two directions the caller cares
 // about are perpendicular (basis_u/basis_v built via
-// orthonormal_basis_perpendicular_to). Real captured shoulder data
-// (SESSION_LOG.md, 2026-09-04 "FORWARD_RAISE/ABDUCTION_LEFT cross-talk" finding)
-// shows that assumption doesn't hold: two independent 5-repeat capture
-// sessions both measured only ~29deg of azimuth separation between a real
-// FORWARD_RAISE and a real ABDUCTION_LEFT reading, not 90deg -- and the
-// measurement noise floor across those repeats was only ~3-6deg, an order
-// of magnitude too small to explain a 60deg gap from the idealized value.
-// Most likely cause: large-angle 3D rotation composition doesn't preserve
-// the local (small-angle) orthogonality between two rotation axes (see
-// this file's header comment on the ISB/Tilt-and-Torsion literature),
-// possibly compounded by scapulohumeral rhythm neither of this project's 2
-// IMUs can isolate from pure glenohumeral rotation.
+// orthonormal_basis_perpendicular_to). On a real arm the two calibration
+// directions are far from perpendicular: around REST, FORWARD_RAISE and
+// ABDUCTION_LEFT in tools/mujoco_bridge/test_imu_to_mujoco.py's POSES are
+// 36deg apart, and around BASELINE, FORWARD and LEFT_TWIST in
+// data/shoulder_calibration_golden_2026-09-13.json are 28deg apart.
 //
 // ObliqueBasis/oblique_decompose sidestep that assumption entirely: instead
 // of projecting onto an idealized perpendicular pair, they solve against
 // the two REAL calibration directions actually measured, whatever the true
-// angle between them is. fwd/abd are Gram-matrix (least-squares, exact
-// here since the input's tangent-plane projection lies exactly in
-// span{pf, pa}) coordinates in that oblique basis: 1.0 means "exactly as
-// far in that direction as its calibration reading", 0.0 means "at ref".
+// angle between them is. fwd/abd are the coordinates of the reading's
+// tangent-plane projection in that oblique basis (a Gram-matrix
+// least-squares solve, exact here since the projection lies in
+// span{pf, pa}): (1, 0) at the fwd calibration reading, (0, 1) at the abd
+// one, (0, 0) at ref.
 template <typename ValueType>
 struct ObliqueBasis {
     ValueType ref_x, ref_y, ref_z;
@@ -136,9 +126,9 @@ struct ObliqueBasis {
     ValueType pa_x, pa_y, pa_z; // abd calibration reading, projected onto the tangent plane at ref
     ValueType a11, a12, a22;    // Gram matrix of {pf, pa}: a11=pf.pf, a12=pf.pa, a22=pa.pa
     ValueType inv_det;          // 1/(a11*a22 - a12*a12), precomputed once since this basis is reused every sample
-    ValueType tilt_fwd, tilt_abd; // each calibration pose's own tilt (radians) from ref -- lets a caller
-                                  // scale fwd/abd (dimensionless: 1.0 = "at that calibration pose") back
-                                  // into a real angle-equivalent, e.g. fwd*tilt_fwd
+    ValueType tilt_fwd, tilt_abd; // each calibration pose's own tilt (radians) from ref; fwd*tilt_fwd is
+                                  // the real angle at that pose but can overstate it elsewhere (see the
+                                  // comment above oblique_decompose_scaled)
 };
 
 // ref/fwd/abd must all be unit vectors (pre-normalized by the caller, same
@@ -205,17 +195,20 @@ ObliqueCoeffs<ValueType> oblique_decompose(
     return ObliqueCoeffs<ValueType>{fwd, abd};
 }
 
-// oblique_decompose()'s fwd/abd are exact AT the two calibration poses
-// (scaling each by its own tilt_fwd/tilt_abd correctly recovers that pose's
-// real angle -- see make_oblique_basis), but for a direction OFF either
-// calibration axis, that same "coefficient times the calibration's own
-// (generally large) tilt" scaling can overshoot the real angle by a
-// wide margin: found on real captured data (SESSION_LOG.md, 2026-09-04) where a
-// real ~16deg shoulder drift during ELBOW_FLEXION (a pose that plays no
-// part in building the basis) scaled out to a ~35deg pitch_equiv --
-// more than double the real tilt -- because that drift's direction, while
-// small in magnitude, happens to lie partway along the (large-angle)
-// FORWARD_RAISE calibration direction.
+// oblique_decompose()'s fwd/abd scaled by each calibration pose's own tilt
+// (fwd * tilt_fwd, abd * tilt_abd) give the real angle AT the two
+// calibration poses (see make_oblique_basis), but can overstate it
+// elsewhere. On the ELBOW_FLEXION reading in
+// tools/mujoco_bridge/test_imu_to_mujoco.py's POSES (a pose that plays no
+// part in building the basis), the upper arm is 0.111 rad (6.4deg) from
+// REST, yet its coefficients (+0.038, -0.145) scaled this way give
+// 0.189 rad (10.8deg); tests/test_tilt_azimuth.cpp checks this reading.
+// On this reading two effects multiply: the coefficients grow with
+// sin(tilt), not tilt, so scaling a small tilt by the 72deg calibration
+// tilts overstates it by a factor of 1.32; and the two calibration
+// directions are 36deg apart, not 90deg, so this reading's coefficients,
+// of opposite sign, come out 1.29 times longer than in a perpendicular
+// basis.
 //
 // oblique_decompose_scaled fixes this by keeping the OBLIQUE decomposition
 // for DIRECTION only, and substituting the real, independently-measured
@@ -224,19 +217,16 @@ ObliqueCoeffs<ValueType> oblique_decompose(
 // then scale by the real tilt. Exact at both calibration poses (fwd/abd
 // there are already (1,0)/(0,1), unit vectors, so this is a no-op beyond
 // confirming tilt==tilt_fwd/tilt_abd), and bounded by the real tilt
-// everywhere else -- it can no longer overshoot the way the raw
-// coefficient scaling did.
+// everywhere else, unlike the coefficient scaling above.
 //
 // Unlike oblique_decompose/tilt_azimuth above, accel_x/y/z here need NOT be
 // pre-normalized -- normalized internally, since tilt = acos(dot_ref) is
 // only correct for a unit vector and a real accelerometer reading is
-// rarely exactly unit magnitude (this project's real captures run
-// ~0.98-1.03g). Getting this wrong is exactly how this function's own
-// motivating bug was almost reintroduced while writing its test: an
-// unnormalized real reading (|v|=1.029) silently produced a scaled-down
-// coefficient (both fwd and abd off by the same ~1/|v| factor) that looked
-// plausible but was measurably wrong against the independently-computed
-// expected value.
+// rarely exactly unit magnitude (the upper-arm readings in
+// tools/mujoco_bridge/test_imu_to_mujoco.py's POSES are 0.998 to 1.023 g).
+// Left unnormalized, the ELBOW_FLEXION reading there (|v| = 1.009) would
+// give dot_ref = 1.0028, which clamps to 1: a tilt of 0 instead of
+// 0.111 rad.
 template <typename ValueType>
 ObliqueCoeffs<ValueType> oblique_decompose_scaled(
     const ObliqueBasis<ValueType>& basis,
@@ -253,8 +243,10 @@ ObliqueCoeffs<ValueType> oblique_decompose_scaled(
 
     const auto raw = oblique_decompose(basis, nx, ny, nz);
     const ValueType mag = std::sqrt(raw.fwd * raw.fwd + raw.abd * raw.abd);
-    // Direction is undefined exactly at tilt=0 (same convention as
-    // tilt_azimuth()'s azimuth -- returned as 0 rather than a 0/0 NaN).
+    // The direction is undefined where the reading's tangent-plane
+    // projection vanishes: at tilt=0 and at tilt=pi (opposite ref). There
+    // mag falls below 1e-6 and this returns (0, 0) rather than a 0/0 NaN:
+    // the right answer at tilt=0, but at tilt=pi the real tilt is pi.
     if (mag < static_cast<ValueType>(1e-6)) {
         return ObliqueCoeffs<ValueType>{ValueType{0}, ValueType{0}};
     }
