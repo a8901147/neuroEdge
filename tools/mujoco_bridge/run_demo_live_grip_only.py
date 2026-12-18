@@ -24,8 +24,16 @@ so a real contraction can be confirmed in the RAW signal, not just
 trusted from the decoded output -- same principle as this project's other
 live diagnostic tools.
 
+With no IMU answering, the firmware halts at boot (LED blink code) unless it
+reads "O3" (both IMUs optional) within its first ~300 ms. With --no-imu, this
+script sends "O3" every 100 ms while it waits for data, so pressing the
+board's reset button then is enough. Not by default: a board whose IMUs are
+wired and that resets meanwhile would run without its IMU fault stop (the
+arm keeps moving on a failed IMU) until its next reset.
+
 Usage:
     mjpython tools/mujoco_bridge/run_demo_live_grip_only.py
+    mjpython tools/mujoco_bridge/run_demo_live_grip_only.py --no-imu
     mjpython tools/mujoco_bridge/run_demo_live_grip_only.py --cp2102
     mjpython tools/mujoco_bridge/run_demo_live_grip_only.py --port /dev/tty.usbserial-XXXXXXXX
 """
@@ -49,6 +57,7 @@ from run_demo_live import split_lines  # noqa: E402
 from usb_serial_port import autodetect_port  # noqa: E402
 
 DEFAULT_BAUD = 115200
+WAIT_FOR_DATA_S = 20.0   # time to notice a halted board and press its reset button
 
 # Deliberately only these four fields -- doesn't care about the rest of the
 # tick= line (shoulder_pitch=/shoulder_roll=/elbow=/*_raw_* are all present
@@ -110,11 +119,28 @@ def reader_thread_main(ser, latest):
                 print(f"[FW] {line}")
 
 
+def wait_for_data(ser, latest, timeout_s=WAIT_FOR_DATA_S, send_o3=False):
+    """Waits for the first grip line. With send_o3 (--no-imu), sends "O3" (both IMUs optional) every 100 ms meanwhile:
+    the firmware reads it only in its first ~300 ms after reset (read_optional_sensors_config in
+    firmware/src/phase3/host_link.hpp), and ignores it afterwards. False if nothing arrives within timeout_s."""
+    deadline = time.time() + timeout_s
+    while not latest.snapshot()[4]:
+        if time.time() > deadline:
+            return False
+        if send_o3:
+            ser.write(b"O3\n")
+        time.sleep(0.1)
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--port", default=None, help="default: auto-detect")
     parser.add_argument("--cp2102", action="store_true", help="use CP2102's fixed path instead of auto-detecting")
     parser.add_argument("--baud", type=int, default=DEFAULT_BAUD)
+    parser.add_argument("--no-imu", action="store_true",
+                        help='the board has no IMU wired: send "O3" while waiting, so a reset starts it instead of '
+                             'halting. Its IMUs then stay unchecked until the next reset.')
     args = parser.parse_args()
     port = args.port if args.port else autodetect_port(prefer_cp2102=args.cp2102)
 
@@ -125,12 +151,14 @@ def main():
     reader = threading.Thread(target=reader_thread_main, args=(ser, latest), daemon=True)
     reader.start()
 
-    print("Waiting for the first grip data...")
-    deadline = time.time() + 10.0
-    while not latest.snapshot()[4]:
-        if time.time() > deadline:
-            sys.exit("No data within 10 s; check the MyoWare wiring and power, then retry")
-        time.sleep(0.05)
+    if args.no_imu:
+        print("Waiting for the first grip data. If the board's LED is blinking a code, press its reset button now.")
+    else:
+        print("Waiting for the first grip data...")
+    if not wait_for_data(ser, latest, send_o3=args.no_imu):
+        hint = "" if args.no_imu else (" A board with no IMU wired halts at boot (LED blink code): rerun with --no-imu "
+                                        "and press its reset button.")
+        sys.exit(f"No data within {WAIT_FOR_DATA_S:.0f} s; check the MyoWare wiring and power, then retry.{hint}")
     print("Data is streaming. The arm is fixed at the front_left pose with the ball near the fingertips. Starting.\n")
 
     model = gtc.load_model()

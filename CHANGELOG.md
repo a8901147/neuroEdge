@@ -72,6 +72,16 @@ versions follow [Semantic Versioning](https://semver.org/). What was verified on
 - `run_demo_live.py`'s serial reader no longer stops on a line broken mid-number (`0.0000.0`): such a line does not
   match and is printed as `[FW]`; before, `float()` raised in the reader thread and the app then reported no data
   from the board.
+- A pose or EMG recording during which the board stopped sending is discarded; the link's last sample, repeated,
+  looked like valid data, and an EMG threshold from it had no spread. The pose is recorded again once the sensors
+  recover; the EMG calibration sends nothing and offers to record again. A failed serial port ends either recording
+  at once. Both recordings also take each line once, where they took it on every poll (about 1.5 times per line for
+  a pose, three for EMG).
+- `run_demo_live_grip_only.py --no-imu` sends `O3` while it waits for data, so a board with no IMU wired starts after
+  a reset instead of halting at boot; without the flag, a timeout says to use it. Not by default: `O3` turns off the
+  firmware's IMU fault stop until the next reset.
+- The serial reader keeps at most 4096 bytes without a line end, and `calibrate_mearm_alignment.py` closes its port
+  when its window is closed.
 - A sensor that keeps reporting 0 completed I2C reads stays a `no_response` fault; before, the fault faded out
   2.5 s after the first such diag line, because the health check only took counts that changed.
 - `run_demo_live.py` no longer calls RIGHT_TWIST a check outside the calibration: both paths send the calibration to
