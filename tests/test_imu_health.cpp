@@ -100,6 +100,21 @@ TEST_CASE("it recovers by itself once live data returns", "[health]") {
     REQUIRE(h.ok());
 }
 
+TEST_CASE("a frozen value that jumps one LSB and back stays a fault: recovery needs changing readings in a row",
+          "[health]") {
+    // the jump and the return are two changes; the next reading repeats, so the count starts again
+    ImuHealth h;
+    feed(h, 50);
+    for (int i = 0; i < ImuHealth::kFrozenUpdates; ++i) h.update(kHang, noisy(kFore, i));
+    REQUIRE(h.upper_arm_fault());
+    h.update(V{kHang[0] + 1.0f / 16384.0f, kHang[1], kHang[2]}, noisy(kFore, 40));
+    for (int i = 0; i < ImuHealth::kFrozenUpdates; ++i) {
+        h.update(kHang, noisy(kFore, 41 + i));
+        REQUIRE(h.upper_arm_fault());
+    }
+    REQUIRE_FALSE(h.forearm_fault());
+}
+
 TEST_CASE("a sensor declared optional is never a fault", "[health]") {
     ImuHealth h(/*check_upper_arm=*/true, /*check_forearm=*/false);
     for (int i = 0; i < 50; ++i) h.update(noisy(kHang, i), V{1.999939f, 0.0f, 0.0f});
