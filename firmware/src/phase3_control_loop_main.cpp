@@ -4,8 +4,8 @@
 //   * IMUs: two MPU6050s on I2C1, read alternately by a non-blocking state machine (about 270 reads/s each).
 //   * Servos (EDGENEURO_DRIVE_SERVOS builds): every 10th tick, the raw gravity vectors and the grip setpoint become
 //     four MeArm pulse widths (mearm_drive.hpp), held when an IMU fails its health check.
-//   * UART: a tick line for the PC at up to 100 Hz (about 34/s get through at 115200), a diag line once a second,
-//     and the PC's commands (phase3/host_link.hpp).
+//   * UART: a tick line for the PC at up to 100 Hz (about 38/s get through at 115200, 49/s in a build without
+//     servos), a diag line once a second, and the PC's commands (phase3/host_link.hpp).
 // Hardware modules live in phase3/; the control logic is in include/edgeneuro/ and tested on the host.
 
 #include <cmath>
@@ -29,7 +29,6 @@
 #include "edgeneuro/control/mearm_calibration_link.hpp"
 #include "edgeneuro/control/mearm_servo_maps.hpp"
 #include "edgeneuro/control/slew_rate_limiter.hpp"
-#include "edgeneuro/fusion/complementary_filter.hpp"
 #include "phase3/board.hpp"
 #include "phase3/emg_adc.hpp"
 #include "phase3/host_link.hpp"
@@ -138,11 +137,6 @@ int main(void) {
     edgeneuro::GripStateMachine<float> grip(kFallbackThreshold, kOnDuration, kOffDuration);
     g_grip_for_threshold_update = &grip;
     edgeneuro::SlewRateLimiter<float> setpoint(kSlewRate);
-    // Diagnostic only: its roll/pitch are streamed (check_hardware_ready.py --live-check watches them for frozen
-    // data), but neither the servos nor the PC use them for control; both work from the raw gravity vectors. The gyro
-    // axis pairing below was never re-derived after the shoulder sensor was remounted.
-    edgeneuro::ComplementaryFilter<float> shoulder_filter(0.98f, kDtPerTick);
-    bool shoulder_filter_initialized = false;
 #if EDGENEURO_DRIVE_SERVOS
     // Each servo walks from its rest pulse to its target instead of jumping (servo_startup_ramp.hpp).
     struct {
@@ -185,7 +179,6 @@ int main(void) {
     uint32_t tick_count = 0;
     uint32_t shoulder_completions = 0;
     uint32_t elbow_completions = 0;
-    uint32_t last_shoulder_completion_tick = 0;
     uint32_t emg_window_min = 0xFFFu;
     uint32_t emg_window_max = 0u;
     float emg_ema = 0.0f;
@@ -205,10 +198,6 @@ int main(void) {
     float shoulder_raw_ax = 0.0f;
     float shoulder_raw_ay = 0.0f;
     float shoulder_raw_az = 0.0f;
-    // Raw shoulder gyro (rad/s), streamed for analysis only.
-    float shoulder_raw_gx = 0.0f;
-    float shoulder_raw_gy = 0.0f;
-    float shoulder_raw_gz = 0.0f;
 
     g_tx_queued = true;                   // from here on, UART output is queued and pumped (see usart2_pump)
     while (1) {
@@ -256,9 +245,6 @@ int main(void) {
             const float raw_ax = (float)be16(&b[0]) / 16384.0f;
             const float raw_ay = (float)be16(&b[2]) / 16384.0f;
             const float raw_az = (float)be16(&b[4]) / 16384.0f;
-            const float raw_gx = (float)be16(&b[8]) / 131.0f * (3.14159265f / 180.0f);
-            const float raw_gy = (float)be16(&b[10]) / 131.0f * (3.14159265f / 180.0f);
-            const float raw_gz = (float)be16(&b[12]) / 131.0f * (3.14159265f / 180.0f);
 
             if (active_reader.consume_needs_rewake()) {
                 // A NACK or timeout came before this read: the sensor may have reset into SLEEP with its DLPF back at
@@ -277,25 +263,7 @@ int main(void) {
                 shoulder_raw_ax = raw_ax;
                 shoulder_raw_ay = raw_ay;
                 shoulder_raw_az = raw_az;
-                shoulder_raw_gx = raw_gx;
-                shoulder_raw_gy = raw_gy;
-                shoulder_raw_gz = raw_gz;
                 ++shoulder_completions;
-                // Axis remap for the diagnostic filter only. On the upper arm, +X points toward the shoulder, so raw_ax
-                // is ~+1 g with the arm hanging and falls as the arm is raised forward (measured: +0.72..+0.83 hanging,
-                // -0.24..-0.30 raised); raw_ay barely changes in that motion and serves as the reference axis.
-                const float ax = raw_ax;
-                const float ay = raw_az;
-                const float az = raw_ay;
-                const float gx = -raw_gy;
-                const float gy = raw_gz;
-                if (!shoulder_filter_initialized) {
-                    shoulder_filter.initialize(ax, ay, az); // skip the cold-start convergence transient
-                    shoulder_filter_initialized = true;
-                }
-                const float dt = (float)(tick_count - last_shoulder_completion_tick) * kDtPerTick;
-                last_shoulder_completion_tick = tick_count;
-                shoulder_filter.update(gx, gy, ax, ay, az, dt); // real elapsed time: reads do not finish on a schedule
             } else {
                 elbow_raw_ax = raw_ax;
                 elbow_raw_ay = raw_ay;
@@ -378,6 +346,10 @@ int main(void) {
                 }
                 const auto filtered = arm_filter.update({shoulder_raw_ax, shoulder_raw_ay, shoulder_raw_az},
                                                         {elbow_raw_ax, elbow_raw_ay, elbow_raw_az}, kServoStepDt);
+                // For the tick line: the Path B (tilt, azimuth) of the upper-arm vector the drive maps below; false
+                // without a valid calibration or reading.
+                float tilt = 0.0f, az = 0.0f;
+                const bool tilt_az_ok = arm_cal != nullptr && arm_cal->decode(filtered.upper, tilt, az);
                 auto sensed = edgeneuro::mearm::drive::command(arm_cal, filtered.upper, filtered.elbow_bend, sp,
                                                                imu_health.ok(), &base_reach);
                 sensed.base = base_hold.apply(sensed.base, edgeneuro::mearm::kBaseHysteresisUs);
@@ -395,7 +367,7 @@ int main(void) {
                 }
 #endif
 
-                // The tick line (format: run_demo.py's LINE_RE), sent only if it fits whole with room for a diag line
+                // The tick line (fields: firmware/README.md), sent only if it fits whole with room for a diag line
                 // and at most kTickQueuedAheadMax bytes are queued ahead of it (uart_tick_line_fits). At 115200 baud
                 // not every line is sent; skipped lines are counted in the diag line.
                 if (uart_tick_line_fits()) {
@@ -405,10 +377,6 @@ int main(void) {
                 usart2_send_float(sp);
                 usart2_send_string(" gripping=");
                 usart2_send_uint(grip.is_gripping() ? 1u : 0u);
-                usart2_send_string(" shoulder_pitch=");
-                usart2_send_float(shoulder_filter.pitch());
-                usart2_send_string(" shoulder_roll=");
-                usart2_send_float(shoulder_filter.roll());
                 usart2_send_string(" elbow=");
                 usart2_send_float(elbow_bend);
                 // Raw 12-bit ADC min/max over the last ~10 ms: the input of the PC's EMG calibration.
@@ -428,12 +396,27 @@ int main(void) {
                 usart2_send_float(shoulder_raw_ay);
                 usart2_send_string(" shoulder_raw_az=");
                 usart2_send_float(shoulder_raw_az);
-                usart2_send_string(" shoulder_raw_gx=");
-                usart2_send_float(shoulder_raw_gx);
-                usart2_send_string(" shoulder_raw_gy=");
-                usart2_send_float(shoulder_raw_gy);
-                usart2_send_string(" shoulder_raw_gz=");
-                usart2_send_float(shoulder_raw_gz);
+#if EDGENEURO_DRIVE_SERVOS
+                // What the servos get: the pulse widths (us) now in TIM3 CCR1..4 (base, shoulder, elbow, claw), and
+                // hold=1 while a failed IMU holds them. tilt and az (rad) are the Path B angles the drive mapped,
+                // left out without a valid calibration or reading.
+                usart2_send_string(" p=");
+                usart2_send_uint(TIM3->CCR1);
+                usart2_send_byte(',');
+                usart2_send_uint(TIM3->CCR2);
+                usart2_send_byte(',');
+                usart2_send_uint(TIM3->CCR3);
+                usart2_send_byte(',');
+                usart2_send_uint(TIM3->CCR4);
+                usart2_send_string(" hold=");
+                usart2_send_uint(cmd.hold ? 1u : 0u);
+                if (tilt_az_ok) {
+                    usart2_send_string(" tilt=");
+                    usart2_send_float(tilt, 4u);
+                    usart2_send_string(" az=");
+                    usart2_send_float(az, 4u);
+                }
+#endif
                 usart2_send_string("\r\n");
                 }
 

@@ -19,10 +19,10 @@ import math
 from collections import deque, namedtuple
 
 WINDOW_S = 1.0
-MIN_SAMPLES = 20                 # healthy is ~34 lines/s (2026-10-03: the firmware queues its UART output; 115200 baud
-                                 # carries ~34 of its ~346-byte lines per second): below this the RATE is low -> warning
+MIN_SAMPLES = 20                 # healthy is 38-49 lines/s (measured 2026-12-21: 37.7/s with the servo build's 270-byte
+                                 # tick lines, 48.7/s without servos): below this the RATE is low -> warning
 MIN_SAMPLES_TO_JUDGE = 10        # below this there is too little to trust anything -> fault
-FROZEN_RUN = 30                  # ~0.9 s of bit-identical readings at ~34 lines/s: never happens with a live sensor
+FROZEN_RUN = 30                  # 0.6-0.8 s of bit-identical readings at 38-49 lines/s: never seen with a live sensor
 SATURATION_G = 1.99              # the +-2 g range's full scale (32767/16384 = 1.99994)
 SATURATED_SHARE = 0.5
 MAGNITUDE_OK_G = (0.7, 1.3)
@@ -37,7 +37,7 @@ KIND_TEXT = {
     "saturated": "readings stuck at full scale",
     "magnitude": "reading magnitude is not gravity-like (not about 1 g)",
     "not_enough_data": "almost no data, cannot judge",
-    "slow_data": "too little data (normally about 30 readings/s, though the readings themselves look fine). Common cause: "
+    "slow_data": "too little data (normally 38-49 readings/s, though the readings themselves look fine). Common cause: "
                  "a poor sensor contact (maybe the breadboard), with the bus recovering over and over",
     "implausible": "readings no working sensor could produce",
     "asleep": "the sensor reports it is asleep (it lost power and restarted; its data will not update)",
@@ -277,8 +277,8 @@ POLL_GAP_S = 0.25   # a longer pause between polls means the caller was blocked,
 
 class LatestSamplePoller:
     """Feeds a HealthMonitor from a run_demo_live.LatestSample without changing that class: a new sample is recognised
-    by `last_update_monotonic` changing (so polling faster than the ~34 lines/s arrive does not look like repeats), and the
-    firmware's completions are read from its `shoulder_completions` / `elbow_completions` attributes."""
+    by `last_update_monotonic` changing (so polling faster than the 38-49 lines/s arrive does not look like repeats),
+    and the firmware's completions are read from its `shoulder_completions` / `elbow_completions` attributes."""
 
     def __init__(self, latest, monitor):
         self.latest, self.monitor = latest, monitor
