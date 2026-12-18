@@ -8,9 +8,10 @@ see autodetect_port()).
 A separate script from run_demo.py, not a --serial flag on it: a live
 serial port and a CSV-replaying subprocess have different lifecycle/error
 semantics (no "finished" sentinel here -- the stream just keeps going until
-you stop it), and this keeps the CSV-replay prototype untouched. LINE_RE is
-the same pattern as run_demo.py's: the firmware's tick line starts with the
-same fields as the CSV-replay binary's output, on purpose.
+you stop it), and this keeps the CSV-replay prototype untouched. The two
+parse different lines: the CSV-replay binary also prints shoulder_pitch and
+shoulder_roll, which run_demo.py's LINE_RE expects and the firmware does not
+send.
 
 IMPORTANT baud mismatch vs. other tools in this repo: tools/watch_myoware_uart.py
 defaults to 9600 baud, the rate of the bring-up firmware it reads
@@ -251,38 +252,20 @@ ELBOW_RANGE = (-1.0472, 1.28)
 # printed as [FW] instead of float() raising in the reader thread.
 NUM = r"[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?(?=\s|$)"
 
-# The same fields as run_demo.py's LINE_RE -- the firmware's tick line starts
-# with the same fields as the CSV-replay binary's output, on purpose, so this
-# pattern parses either source.
+# The leading fields of the firmware's tick line (phase3_control_loop_main.cpp).
 LINE_RE = re.compile(
     rf"tick=(?P<tick>\d+) grip=(?P<grip>{NUM}) gripping=(?P<gripping>\d) "
-    rf"shoulder_pitch=(?P<shoulder_pitch>{NUM}) shoulder_roll=(?P<shoulder_roll>{NUM}) "
     rf"elbow=(?P<elbow>{NUM})"
 )
 
-# shoulder_raw_ax/ay/az: the UNMAPPED accelerometer axes, present later on the
-# same tick line (phase3_control_loop_main.cpp always sends them, not just
-# diagnostically -- see that file's 2026-09-01 comment). A separate regex
-# rather than folding into LINE_RE above: LINE_RE only needs to match the
-# leading fields to parse either source (this file's docstring), and these
-# three are only meaningful for shoulder-axis-remap debugging, not normal
-# operation -- added 2026-09-03 after a live test showed a forward-raise
-# landing almost entirely on shoulder_roll instead of shoulder_pitch, to
-# let the CURRENT physical mount's raw axes be measured directly (the
-# firmware's own prescribed fix method) instead of guessing at a new remap.
-#
-# shoulder_raw_gx/gy/gz added 2026-09-05: a live debugging session needed
-# the actual raw gyro (angular velocity), not just accel, to tell "the arm
-# really moved a lot" apart from "the algorithm mis-split a small motion"
-# when only looking at this script's own post-decode pitch/roll numbers
-# wasn't convincing enough on its own.
+# shoulder_raw_ax/ay/az: the upper-arm accelerometer reading (g) in the
+# sensor's own frame, later on the same tick line. The arm decode and the
+# sensor health check use it. A separate regex from LINE_RE, as are
+# ELBOW_RAW_RE and EMG_RAW_RE below.
 SHOULDER_RAW_RE = re.compile(
     rf"shoulder_raw_ax=(?P<shoulder_raw_ax>{NUM}) "
     rf"shoulder_raw_ay=(?P<shoulder_raw_ay>{NUM}) "
-    rf"shoulder_raw_az=(?P<shoulder_raw_az>{NUM}) "
-    rf"shoulder_raw_gx=(?P<shoulder_raw_gx>{NUM}) "
-    rf"shoulder_raw_gy=(?P<shoulder_raw_gy>{NUM}) "
-    rf"shoulder_raw_gz=(?P<shoulder_raw_gz>{NUM})"
+    rf"shoulder_raw_az=(?P<shoulder_raw_az>{NUM})"
 )
 
 # elbow_raw_ax/ay/az -- always sent (not just diagnostic), same as
@@ -510,7 +493,7 @@ STATUS_HEARTBEAT_SECONDS = 30.0
 
 
 # Everything one control step uses, taken from ONE UART line in one call (LatestSample.snapshot_frame).
-Frame = collections.namedtuple("Frame", "grip shoulder_pitch shoulder_roll elbow shoulder_raw elbow_raw")
+Frame = collections.namedtuple("Frame", "grip elbow shoulder_raw elbow_raw")
 
 
 class LatestSample:
@@ -519,18 +502,11 @@ class LatestSample:
         self._lock = threading.RLock()
         self.grip = 0.0
         self.gripping = False
-        self.shoulder_pitch = 0.0
-        self.shoulder_roll = 0.0
         self.elbow = 0.0
-        # Real min/max ever seen for these three, across the whole run --
-        # for sizing physical arm hardware (servo range) against what a
-        # task actually uses, not the joints' theoretical safety-clamp
-        # limits (SHOULDER_PITCH_RANGE etc. above). None until update()
-        # runs at least once.
-        self.shoulder_pitch_min = None
-        self.shoulder_pitch_max = None
-        self.shoulder_roll_min = None
-        self.shoulder_roll_max = None
+        # Real min/max of elbow ever seen, across the whole run -- for sizing
+        # physical arm hardware (servo range) against what a task actually
+        # uses, not the joint's theoretical safety-clamp limits (ELBOW_RANGE
+        # above). None until update() runs at least once.
         self.elbow_min = None
         self.elbow_max = None
         # Unmapped shoulder accelerometer axes -- see SHOULDER_RAW_RE's
@@ -538,9 +514,6 @@ class LatestSample:
         self.shoulder_raw_ax = None
         self.shoulder_raw_ay = None
         self.shoulder_raw_az = None
-        self.shoulder_raw_gx = None
-        self.shoulder_raw_gy = None
-        self.shoulder_raw_gz = None
         self.elbow_raw_ax = None
         self.elbow_raw_ay = None
         self.elbow_raw_az = None
@@ -571,39 +544,25 @@ class LatestSample:
         self.shoulder_required = None
         self.elbow_required = None
 
-    def update(self, grip, gripping, shoulder_pitch, shoulder_roll, elbow):
+    def update(self, grip, gripping, elbow):
         with self._lock:
             self.grip = grip
             self.gripping = gripping
-            self.shoulder_pitch = shoulder_pitch
-            self.shoulder_roll = shoulder_roll
             self.elbow = elbow
             self.last_update_monotonic = time.monotonic()
             self.has_received_data = True
 
-            if self.shoulder_pitch_min is None or shoulder_pitch < self.shoulder_pitch_min:
-                self.shoulder_pitch_min = shoulder_pitch
-            if self.shoulder_pitch_max is None or shoulder_pitch > self.shoulder_pitch_max:
-                self.shoulder_pitch_max = shoulder_pitch
-            if self.shoulder_roll_min is None or shoulder_roll < self.shoulder_roll_min:
-                self.shoulder_roll_min = shoulder_roll
-            if self.shoulder_roll_max is None or shoulder_roll > self.shoulder_roll_max:
-                self.shoulder_roll_max = shoulder_roll
             if self.elbow_min is None or elbow < self.elbow_min:
                 self.elbow_min = elbow
             if self.elbow_max is None or elbow > self.elbow_max:
                 self.elbow_max = elbow
 
-    def snapshot_ranges(self):
-        """Real min/max of shoulder_pitch/shoulder_roll/elbow seen so far
-        this run -- see the fields' own comment for why this exists
-        separately from the theoretical SHOULDER_PITCH_RANGE etc. clamps."""
+    def snapshot_elbow_range(self):
+        """Real (min, max) of elbow seen so far this run -- see the fields'
+        own comment for why this exists separately from the ELBOW_RANGE
+        clamp."""
         with self._lock:
-            return (
-                (self.shoulder_pitch_min, self.shoulder_pitch_max),
-                (self.shoulder_roll_min, self.shoulder_roll_max),
-                (self.elbow_min, self.elbow_max),
-            )
+            return self.elbow_min, self.elbow_max
 
     def snapshot_gripping(self):
         with self._lock:
@@ -618,16 +577,6 @@ class LatestSample:
     def snapshot_shoulder_raw(self):
         with self._lock:
             return self.shoulder_raw_ax, self.shoulder_raw_ay, self.shoulder_raw_az
-
-    def update_shoulder_raw_gyro(self, gx, gy, gz):
-        with self._lock:
-            self.shoulder_raw_gx = gx
-            self.shoulder_raw_gy = gy
-            self.shoulder_raw_gz = gz
-
-    def snapshot_shoulder_raw_gyro(self):
-        with self._lock:
-            return self.shoulder_raw_gx, self.shoulder_raw_gy, self.shoulder_raw_gz
 
     def update_elbow_raw(self, ax, ay, az):
         with self._lock:
@@ -701,7 +650,7 @@ class LatestSample:
 
     def snapshot(self):
         with self._lock:
-            return self.grip, self.shoulder_pitch, self.shoulder_roll, self.elbow
+            return self.grip, self.elbow
 
     def batch(self):
         """Hold the lock across every update_*() call for ONE UART line, so snapshot_frame() never mixes two lines."""
@@ -712,7 +661,7 @@ class LatestSample:
         checked one line and then read the sensors again applied the next line unchecked; found while investigating
         an intermittent CI failure)."""
         with self._lock:
-            return Frame(self.grip, self.shoulder_pitch, self.shoulder_roll, self.elbow,
+            return Frame(self.grip, self.elbow,
                          (self.shoulder_raw_ax, self.shoulder_raw_ay, self.shoulder_raw_az),
                          (self.elbow_raw_ax, self.elbow_raw_ay, self.elbow_raw_az))
 
@@ -785,8 +734,6 @@ def reader_thread_main(ser, latest):
                         latest.update(
                             float(match.group("grip")),
                             match.group("gripping") == "1",
-                            float(match.group("shoulder_pitch")),
-                            float(match.group("shoulder_roll")),
                             float(match.group("elbow")),
                         )
                         raw_match = SHOULDER_RAW_RE.search(line)
@@ -795,11 +742,6 @@ def reader_thread_main(ser, latest):
                                 float(raw_match.group("shoulder_raw_ax")),
                                 float(raw_match.group("shoulder_raw_ay")),
                                 float(raw_match.group("shoulder_raw_az")),
-                            )
-                            latest.update_shoulder_raw_gyro(
-                                float(raw_match.group("shoulder_raw_gx")),
-                                float(raw_match.group("shoulder_raw_gy")),
-                                float(raw_match.group("shoulder_raw_gz")),
                             )
                         elbow_raw_match = ELBOW_RAW_RE.search(line)
                         if elbow_raw_match:
@@ -1350,7 +1292,7 @@ def capture_window(latest, ignore=(), seconds=None, tail_seconds=None):
             continue
         if raw[0] is not None:
             t = time.monotonic() - t_start
-            samples.append((t, raw, latest.snapshot()[3]))
+            samples.append((t, raw, latest.snapshot()[1]))
             if t - last_print_t >= 0.5:
                 print(f"    t={t:4.1f}s raw_shoulder=({raw[0]:+.3f},{raw[1]:+.3f},{raw[2]:+.3f})")
                 last_print_t = t
@@ -1632,14 +1574,14 @@ def run_mearm_preview(args):
                   f"phase3_control_loop the firmware currently flashed (not a servo test "
                   f"firmware), and was the board power-cycled after flashing?")
             next_hint_at += 10.0
-    # is_ready() only guarantees the tick line's core fields (shoulder_pitch/
-    # shoulder_roll/elbow/grip) have arrived at least once -- shoulder_raw_ax/
+    # is_ready() only guarantees the tick line's core fields (grip, gripping,
+    # elbow) have arrived at least once -- shoulder_raw_ax/
     # ay/az are a SEPARATE regex match (SHOULDER_RAW_RE) that can lag a tick
     # or two behind, and firmware reports a literal (0.0, 0.0, 0.0) before its
     # own first real IMU read completes (not Python None -- see LatestSample's
     # own comment: raw fields are None only until the FIRST line carrying them
     # arrives at all, then hold whatever value that line had). main()'s
-    # --humanoid path never hits this because its interactive calibration
+    # G1 path never hits this because its interactive calibration
     # prompts (several seconds of holding BASELINE) incidentally guarantee
     # real data has arrived by the time its own oblique_decompose_scaled call
     # runs -- this --mearm path skips that, so it needs an explicit wait
@@ -2215,8 +2157,8 @@ def main():
     smoothed_elbow_raw_scalar = None
 
     # 2026-09-24: real bug, found via a real ZeroDivisionError -- is_ready()
-    # above only guarantees the tick line's core fields (shoulder_pitch/
-    # shoulder_roll/elbow/grip) have arrived at least once; shoulder_raw_ax/
+    # above only guarantees the tick line's core fields (grip, gripping,
+    # elbow) have arrived at least once; shoulder_raw_ax/
     # ay/az are a SEPARATE regex match (SHOULDER_RAW_RE) that can still be
     # firmware's literal pre-first-read (0.0, 0.0, 0.0) default at this
     # point, not yet a real reading -- oblique_decompose_scaled() normalizes
@@ -2250,7 +2192,7 @@ def main():
 
                 # ONE frame per step: the health guard below checks exactly the data the arm is computed from.
                 frame = latest.snapshot_frame()
-                grip, old_shoulder_pitch, old_shoulder_roll, elbow = frame[:4]
+                grip, elbow = frame.grip, frame.elbow
                 shoulder_raw = frame.shoulder_raw
                 is_stale, port_error = latest.status()
 
@@ -2415,22 +2357,12 @@ def main():
                     raw_ax, raw_ay, raw_az = latest.snapshot_shoulder_raw()
                     raw_str = ("n/a" if raw_ax is None else
                                f"({raw_ax:+.3f},{raw_ay:+.3f},{raw_az:+.3f})")
-                    # Full raw gyro (rad/s), not just accel -- added
-                    # 2026-09-05 so a live debugging session can tell "the
-                    # arm really moved a lot" (large angular velocity)
-                    # apart from "the algorithm mis-split a small motion"
-                    # without having to trust only this file's own post-
-                    # decode pitch_equiv/roll_equiv numbers.
-                    raw_gx, raw_gy, raw_gz = latest.snapshot_shoulder_raw_gyro()
-                    gyro_str = ("n/a" if raw_gx is None else
-                                f"({raw_gx:+.3f},{raw_gy:+.3f},{raw_gz:+.3f})")
                     e_raw_ax, e_raw_ay, e_raw_az = latest.snapshot_elbow_raw()
                     e_raw_str = ("n/a" if e_raw_ax is None else
                                  f"({e_raw_ax:+.3f},{e_raw_ay:+.3f},{e_raw_az:+.3f})")
                     print(f"[CORR] oblique: pitch_equiv={pitch_equiv:+.3f} roll_equiv={roll_equiv:+.3f} rad  "
-                          f"old_decode(unzeroed): shoulder_pitch={old_shoulder_pitch:+.3f} "
-                          f"shoulder_roll={old_shoulder_roll:+.3f}  elbow={elbow - zero_elbow:+.3f}  |  "
-                          f"raw_shoulder_accel(ax,ay,az)={raw_str}  raw_shoulder_gyro(gx,gy,gz)={gyro_str} rad/s  "
+                          f"elbow={elbow - zero_elbow:+.3f}  |  "
+                          f"raw_shoulder_accel(ax,ay,az)={raw_str}  "
                           f"raw_elbow_accel(ax,ay,az)={e_raw_str}  |  "
                           f"ctrl: pitch={data.ctrl[shoulder_pitch_id]:+.3f} roll={data.ctrl[shoulder_roll_id]:+.3f} "
                           f"elbow={data.ctrl[elbow_id]:+.3f}  |  "
@@ -2488,25 +2420,18 @@ def main():
 
 
 def _print_arm_range_summary(latest):
-    """Prints the real min/max of shoulder_pitch/shoulder_roll/elbow seen
-    this run, in both rad and degrees -- for sizing physical arm hardware
-    (servo range) against what an actual task used, as opposed to the
-    theoretical SHOULDER_PITCH_RANGE/SHOULDER_ROLL_RANGE/ELBOW_RANGE safety
-    clamps above, which are much wider than any one task needs. Printed
+    """Prints the real min/max of the streamed elbow angle seen this run, in
+    both rad and degrees -- for sizing physical arm hardware (servo range)
+    against what an actual task used, as opposed to the ELBOW_RANGE safety
+    clamp above, which is much wider than any one task needs. Printed
     unconditionally on exit (including Ctrl+C) since that is the normal way
     this script ends during a live demo."""
-    (p_min, p_max), (r_min, r_max), (e_min, e_max) = latest.snapshot_ranges()
-    if p_min is None:
+    lo, hi = latest.snapshot_elbow_range()
+    if lo is None:
         return  # no samples ever arrived -- nothing to report
-    print("\n[ARM RANGE SUMMARY] real min/max this run (not the safety-clamp limits):")
-    for label, lo, hi in (
-        ("shoulder_pitch", p_min, p_max),
-        ("shoulder_roll", r_min, r_max),
-        ("elbow", e_min, e_max),
-    ):
-        span_deg = math.degrees(hi - lo)
-        print(f"  {label:15s} {lo:+.3f} .. {hi:+.3f} rad  "
-              f"({math.degrees(lo):+.1f} .. {math.degrees(hi):+.1f} deg, span {span_deg:.1f} deg)")
+    print("\n[ARM RANGE SUMMARY] real min/max this run (not the safety-clamp limit):")
+    print(f"  elbow {lo:+.3f} .. {hi:+.3f} rad  "
+          f"({math.degrees(lo):+.1f} .. {math.degrees(hi):+.1f} deg, span {math.degrees(hi - lo):.1f} deg)")
 
 
 if __name__ == "__main__":

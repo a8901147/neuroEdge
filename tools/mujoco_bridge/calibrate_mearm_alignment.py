@@ -183,7 +183,7 @@ def capture_window(latest):
             raise CaptureInterrupted(sensor_health.format_warning(sensor_health.Report(False, bad)))
         if raw[0] is not None and math.hypot(*raw) > 1e-6:
             t = time.monotonic() - t0
-            samples.append((t, raw, latest.snapshot()[3]))
+            samples.append((t, raw, latest.snapshot()[1]))
             if t - last_print >= 0.5:
                 print(f"    t={t:4.1f}s upperarm raw=({raw[0]:+.3f},{raw[1]:+.3f},{raw[2]:+.3f})")
                 last_print = t
@@ -364,7 +364,7 @@ def run_flow(state, latest, args):
     print(f"Saved to {calib_path}")
 
     def live():
-        grip, _p, _r, elbow = latest.snapshot()
+        grip, elbow = latest.snapshot()
         base, shoulder, elbow_ctrl = pb.ctrl_from_sensors(
             cal, latest.snapshot_shoulder_raw(), elbow, elbow_anchors=elbow_anchors)
         return (base, shoulder, elbow_ctrl, rdl.rescale(grip, 0.0, 1.0, claw_open, claw_closed))

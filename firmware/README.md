@@ -134,7 +134,7 @@ and the PC's commands, `emg_adc.hpp`, `mpu6050_i2c.hpp`, `servo_pwm.hpp`, `board
 
 | Line | When | Content |
 | --- | --- | --- |
-| `tick=… grip=… gripping=… shoulder_pitch=… shoulder_roll=… elbow=… emg_min=… emg_max=… elbow_raw_a{x,y,z}=… shoulder_raw_a{x,y,z}=… shoulder_raw_g{x,y,z}=…` | every 10 ticks, if it fits | The PC uses `grip` (setpoint), `elbow` (bend between the two gravity vectors) and the upper-arm raw vector to drive the MuJoCo models, both raw vectors for its health checks, and `emg_min/max` for EMG calibration. `shoulder_pitch/roll` (complementary filter) and the upper-arm gyro are diagnostic only; nothing uses them for control |
+| `tick=… grip=… gripping=… elbow=… emg_min=… emg_max=… elbow_raw_a{x,y,z}=… shoulder_raw_a{x,y,z}=…`, then in the servo build `p=…,…,…,… hold=… tilt=… az=…` | every 10 ticks, if it fits (see *UART*) | The PC uses `grip` (setpoint), `elbow` (bend between the two gravity vectors) and the upper-arm raw vector to drive the MuJoCo models, both raw vectors for its health checks, and `emg_min/max` for EMG calibration. The servo-build fields show what the servos get: `p` is the four pulse widths now in TIM3 (µs; base, shoulder, elbow, claw), `hold=1` while a failed IMU holds them, and `tilt`/`az` (rad) are the Path B angles of the upper-arm vector the drive maps, left out without a valid calibration. No PC tool reads the servo-build fields |
 | `EDGE -> Gripping` / `EDGE -> Released` | on a grip transition | |
 | `diag …` | once a second | Per-IMU completions, NACKs, timeouts, wake results, `PWR_MGMT_1`, bus recoveries, UART skipped/dropped/overrun counts, calibrations applied/rejected/malformed |
 

@@ -43,11 +43,12 @@ REAL_TICK = ("tick=9030 grip=1.000000 gripping=1 shoulder_pitch=-0.404962 should
 
 
 def line(u, f, tick):
-    """A tick line in the real firmware's exact field order (REAL_TICK)."""
-    return (f"tick={tick} grip=0.000000 gripping=0 shoulder_pitch=0.000000 shoulder_roll=0.000000 elbow=0.400000 "
+    """A tick line in the firmware's field order (servo build, firmware/README.md); the forearm comes first, as in
+    REAL_TICK."""
+    return (f"tick={tick} grip=0.000000 gripping=0 elbow=0.400000 "
             f"emg_min=3596 emg_max=3608 elbow_raw_ax={f[0]:.6f} elbow_raw_ay={f[1]:.6f} elbow_raw_az={f[2]:.6f} "
             f"shoulder_raw_ax={u[0]:.6f} shoulder_raw_ay={u[1]:.6f} shoulder_raw_az={u[2]:.6f} "
-            f"shoulder_raw_gx=0.000000 shoulder_raw_gy=0.000000 shoulder_raw_gz=0.000000")
+            f"p=1500,1500,1500,1500 hold=0 tilt=0.0000 az=0.0000")
 
 
 def stream(upper, fore, seconds=3.0, completions=(250, 250)):
@@ -112,6 +113,12 @@ class SensorCheckTest(unittest.TestCase):
         self.assertEqual(up, (0.039124, 0.120117, -0.981812))
         self.assertEqual(fore, (-0.058594, 0.541443, -0.830444))
         self.assertEqual(chr_.parse_tick_raw("diag shoulder_completions=1"), (None, None))
+
+    def test_the_live_check_reads_the_firmware_line(self):
+        match = chr_.LIVE_LINE_RE.search(line((0.02, 0.05, 0.98), (-0.01, 0.03, 0.99), 7))
+        self.assertIsNotNone(match)
+        self.assertEqual((match["elbow"], match["elbow_raw_az"], match["shoulder_raw_az"]),
+                         ("0.400000", "0.990000", "0.980000"))
 
     def test_a_board_sending_data_slowly_passes_but_says_so(self):
         # 2026-09-28: 57 lines in 2.5 s (instead of ~250) while the bus kept recovering from a failing upper arm

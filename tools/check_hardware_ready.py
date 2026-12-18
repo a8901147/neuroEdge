@@ -31,8 +31,8 @@ whether the bus was already stuck BUSY before the scan even started.
 the scanner) and checks the actual thing the MuJoCo bridge depends on:
 both MPU6050 wake-up writes succeeding (g_wake_result_shoulder/elbow via
 `mdw`), and a few live seconds of real UART output actually containing
-non-default, changing shoulder_pitch/shoulder_roll values, with reads
-completing on both IMUs -- not just "the address ACKed" (--i2c-scan) or
+changing raw accelerometer readings from both IMUs, with reads
+completing on both -- not just "the address ACKed" (--i2c-scan) or
 "the port opens" (the basic checks), which both passed multiple times
 during phase3_control_loop's bring-up while the arm was still completely
 frozen in the MuJoCo viewer, either because the I2C bus was stuck in a
@@ -73,8 +73,11 @@ ROM_BOOTLOADER_BASE = 0x1FFF0000
 # would show up as "0 valid lines" below, not a silent false-pass.
 LIVE_LINE_RE = re.compile(
     r"tick=(?P<tick>\d+) grip=(?P<grip>[-\d.eE+]+) gripping=(?P<gripping>\d) "
-    r"shoulder_pitch=(?P<shoulder_pitch>[-\d.eE+]+) shoulder_roll=(?P<shoulder_roll>[-\d.eE+]+) "
-    r"elbow=(?P<elbow>[-\d.eE+]+)"
+    r"elbow=(?P<elbow>[-\d.eE+]+) .*?"
+    r"elbow_raw_ax=(?P<elbow_raw_ax>[-\d.eE+]+) elbow_raw_ay=(?P<elbow_raw_ay>[-\d.eE+]+) "
+    r"elbow_raw_az=(?P<elbow_raw_az>[-\d.eE+]+) "
+    r"shoulder_raw_ax=(?P<shoulder_raw_ax>[-\d.eE+]+) shoulder_raw_ay=(?P<shoulder_raw_ay>[-\d.eE+]+) "
+    r"shoulder_raw_az=(?P<shoulder_raw_az>[-\d.eE+]+)"
 )
 
 # `elbow` above is not a per-IMU reading: it is the angle (radians) between
@@ -609,23 +612,20 @@ def run_live_check(port: str) -> bool:
             "directly (no SWD at all) to isolate this run's actual cause fresh."
         )
 
-    # shoulder_pitch/shoulder_roll are raw ComplementaryFilter output from the
-    # shoulder IMU alone (unlike `elbow`, see DIAG_LINE_RE's comment above), so a
-    # stuck/never-initialized filter reading exactly 0.0 with zero variance
-    # forever is still a meaningful, real signal here -- that was the exact
-    # symptom that cost the most debugging time during phase3_control_loop's
-    # bring-up (data WAS flowing at 100Hz, tick WAS advancing, but
-    # shoulder_pitch/roll were frozen at precisely 0.000000, meaning the I2C
-    # reads behind them were silently never completing even once since boot).
+    # Each IMU's raw accelerometer vector must change during the capture: a
+    # live sensor's readings change from line to line (sensor_health.py's
+    # FROZEN_RUN treats 30 identical ones in a row as frozen), while a sensor
+    # whose reads never complete leaves the firmware's 0.0 in place with the
+    # tick counter still advancing.
     data_ok = True
-    for field in ("shoulder_pitch", "shoulder_roll"):
-        values = [s[field] for s in samples]
-        spread = max(values) - min(values)
+    for name, prefix in (("shoulder IMU (0x68)", "shoulder_raw_"), ("elbow IMU (0x69)", "elbow_raw_")):
+        vectors = [tuple(s[prefix + axis] for axis in ("ax", "ay", "az")) for s in samples]
+        spread = max(max(v[i] for v in vectors) - min(v[i] for v in vectors) for i in range(3))
         stuck = spread < 1e-6
         if stuck:
             data_ok = False
-        print(f"[{'FAIL' if stuck else 'OK  '}] {field}: "
-              f"{'frozen at ' + str(values[0]) if stuck else f'varying (spread={spread:.4f})'}")
+        print(f"[{'FAIL' if stuck else 'OK  '}] {name} raw accel: "
+              f"{'frozen at ' + str(vectors[0]) if stuck else f'varying (spread={spread:.4f} g)'}")
 
     # Per-IMU health via the diag line's completions/nacks/timeouts, not
     # `elbow`'s spread: `elbow` combines both IMUs (see DIAG_LINE_RE's
@@ -658,7 +658,7 @@ def run_live_check(port: str) -> bool:
 
     if not data_ok:
         print(
-            "\nA frozen shoulder_pitch/roll field, or an IMU showing 0 completions above, "
+            "\nAn IMU with a frozen raw accel vector or 0 completions above "
             "means that IMU's reads have never completed successfully since boot, even "
             "though the port is open and other fields are updating -- re-check that "
             "specific sensor's wiring, not the STM32 side, which the "
