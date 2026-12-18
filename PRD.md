@@ -116,7 +116,7 @@ height/reach crossover, the 1€ filter, the base slow-follow or the measured en
 **Steadiness.** The servos run at full speed, and the command is smoothed instead: DLPF 5 Hz on the sensors (this
 suppresses 8–12 Hz physiological tremor while gripping), a 1€ filter on the raw vectors (0.5 Hz at rest, opening up
 with speed), 10 µs hysteresis on the base, and a slow-follow rule (150 µs/s) on the base while the arm is being
-raised, where the azimuth is unreliable near hanging.
+raised, where the azimuth is unreliable near hanging, and 2000 µs/s otherwise.
 
 **Safety.** The servo outputs are compiled out by default. Each servo starts with a slow ramp (300 µs/s). The `R`
 command homes the arm to a fixed start pose, also during an IMU fault: the pose does not depend on the sensors, and
