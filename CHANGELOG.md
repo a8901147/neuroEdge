@@ -84,6 +84,9 @@ versions follow [Semantic Versioning](https://semver.org/). What was verified on
   when its window is closed.
 - A sensor that keeps reporting 0 completed I2C reads stays a `no_response` fault; before, the fault faded out
   2.5 s after the first such diag line, because the health check only took counts that changed.
+- The firmware's multi-byte I2C reads made the sensor send one byte past the read: ACK was cleared one byte late in
+  RM0368's N > 2 receive, so the 3-byte power check also read the undocumented register 0x6D it is meant to avoid.
+  The bytes stored were right.
 - `run_demo_live.py` no longer calls RIGHT_TWIST a check outside the calibration: both paths send the calibration to
   the board, where it sets the base's right swing, and a calibration whose RIGHT_TWIST is not to the right of FORWARD
   is refused.
