@@ -37,6 +37,14 @@ versions follow [Semantic Versioning](https://semver.org/). What was verified on
   `Stm32AdcProvider`) is replaced by what the code does, pointers to a README section, file or `SESSION_LOG.md` entry
   that does not say what was cited are corrected or removed, and the `EdgeNeuro<>` example in `pipeline.hpp` follows
   the template's parameters. The firmware images are unchanged.
+- `run_demo.py`, the scripted demo, curls the fingers to 0.57 of their range, as the live demo and the grasp tests
+  do; with its 0.6 the object slipped after 6–10 s in the 2026-09-07 sweep.
+- `summarize_emg_calibration_logs.py` lists the grip level the calibration compares with the threshold (the mean
+  window midpoint), not the clench's mean `emg_max`.
+- `measure_servo_angles.py` reports how much of the model's shoulder travel the measured envelope's shoulder range
+  covers (1500–2100 µs, about 67 % with the committed angle data), not a fixed 1500–1800.
+- `emg_percentile` and `apply_anchor_map`, two helpers in `run_demo_live.py` that nothing called, are removed with
+  their tests.
 - `docs/demo.mp4` re-encoded from the original recording at 1920×1080 (was 1280×720).
 - The EMG motion artifact is attributed to what was observed: tugging the sensor cable with the arm still reproduces the
   spikes, and crosstalk from the arm-lifting muscles is not ruled out (it was stated as electrode placement). The next
@@ -80,6 +88,22 @@ versions follow [Semantic Versioning](https://semver.org/). What was verified on
   - `run_demo_live.py`'s serial reader comment said reading raw bytes copes better with a disconnect and reconnect; a
     disconnect stops the reader (`SerialException`), and the MuJoCo viewer loop then ends the demo. The comment now
     says what `split_lines()` does.
+  - `sensor_health.py` gave `FROZEN_RUN` (30 identical readings) as ~0.3 s; at the ~34 lines/s the board sends, it is
+    ~0.9 s.
+  - `capture_arm_motion.py` said its speed estimate is computed exactly as `Vec3OneEuro` computes it; it
+    differentiates consecutive samples as the PC receives them, while `Vec3OneEuro` differentiates each 100 Hz reading
+    against its own previous output.
+  - `run_demo_live.py` pointed to a constant that no longer exists (`SHOULDER_PITCH_FORWARD_OFFSET`), to
+    `GripStateMachine::set_threshold()` (now `set_thresholds()`), and to `phase3_control_loop_main.cpp` for code now
+    in `firmware/src/phase3/host_link.hpp`.
+  - `summarize_emg_calibration_logs.py` described a SUSPECT entry as one whose clench mean missed the threshold; the
+    flag compares the clench's mean window midpoint.
+  - `calibrate_mearm_alignment.py` said `run_demo_live.py`'s capture function is a closure inside `main()` that cannot
+    be imported; it has been a module-level function since 2026-10-03.
+  - `gen_mearm_envelope.py` said the envelope comes from three runs; `SOURCES` lists five.
+  - `mearm_real.py` listed two modes and a pipeline through the link-angle map; the default mode, `height_reach`, uses
+    no such map. It also said the real arm reaches ~1/3 of the model's shoulder travel, true of the 1500–1800 range
+    the angle report used; the envelope's range covers about 2/3.
   - Five places in comments pointed to `tools/mujoco_bridge/raw_imu_calibration.json`, which is not in the
     repository. The shoulder calibration basis in `src/mujoco_bridge_demo.cpp` is the normalized REST, FORWARD_RAISE
     and ABDUCTION_LEFT upper-arm averages in `test_imu_to_mujoco.py`'s `POSES`, and the comments now say so.

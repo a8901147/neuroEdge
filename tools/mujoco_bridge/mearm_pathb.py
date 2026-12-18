@@ -117,8 +117,7 @@ def _smoothstep(x):
 def interp_anchors(anchors, x, out_lo, out_hi):
     """Piecewise-linear through (x, y) anchors, extrapolating along the end
     segments, then clamped to [out_lo, out_hi]. Needs >=2 anchors with
-    distinct x. (Same idea as run_demo_live.apply_anchor_map -- duplicated on
-    purpose so this module has no dependency on run_demo_live.py.)"""
+    distinct x."""
     if math.isnan(x):
         raise ValueError("interp_anchors: x is NaN")
     pts = sorted((float(a), float(b)) for a, b in anchors)

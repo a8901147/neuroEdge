@@ -157,9 +157,10 @@ class CaptureInterrupted(Exception):
 
 
 def capture_window(latest):
-    """Mirrors run_demo_live.py main()'s nested _capture_window (that one
-    is a closure inside main(), so it can't be imported): record for
-    RECORD_SECONDS, average only the settled tail, warn on residual drift.
+    """Records for RECORD_SECONDS, averages only the settled tail and warns
+    on residual drift, as run_demo_live.capture_window does. Unlike that
+    one, it raises CaptureInterrupted when the data goes quiet or a sensor
+    fails, and capture_pose records the pose again (up to MAX_RETRIES).
     Returns (shoulder_raw_avg, elbow_avg)."""
     samples = []
     t0 = time.monotonic()

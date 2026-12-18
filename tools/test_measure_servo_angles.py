@@ -347,8 +347,7 @@ class AnalysisTest(unittest.TestCase):
         text = "\n".join(out)
         self.assertIn("shoulder", text)
         self.assertRegex(text, r"\d+%")
-        self.assertIn("1500", text)
-        self.assertIn("1800", text)
+        self.assertIn("1500-2100", text)               # the measured envelope's shoulder range (mearm_envelope_data.hpp)
 
     def test_fewer_readings_than_a_fit_needs_is_explained_not_a_crash(self):
         d = {"shoulder_points": [{"pulse": 1500, "angle_deg": 55.0}], "elbow_points": []}

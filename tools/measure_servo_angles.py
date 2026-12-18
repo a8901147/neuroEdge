@@ -191,11 +191,12 @@ def report(data, out=print):
             m = pm.ServoAngleMap(shoulder=fs, elbow=fe)
         except ValueError:
             return
-        table_range = (1500, 1800)
+        table = env.build_table(mlr.load_records([env.ROOT / "data" / n for n in env.SOURCES]))
+        table_range = env.shoulder_range(table)
         model_range = (pb.SHOULDER_RAISED, pb.SHOULDER_REST)
         share = m.shoulder_travel_share(table_range, model_range)
         lo, hi = m.reachable_shoulder_ctrl(table_range)
-        out(f"\nShoulder pulses {table_range[0]}-{table_range[1]} (the measured safe range) map to model shoulder commands "
+        out(f"\nShoulder pulses {table_range[0]}-{table_range[1]} (the measured envelope's range) map to model shoulder commands "
             f"{lo:+.3f} to {hi:+.3f} rad, about {share * 100:.0f}% of the model's shoulder travel "
             f"({model_range[0]:+.3f} to {model_range[1]:+.3f}).")
 

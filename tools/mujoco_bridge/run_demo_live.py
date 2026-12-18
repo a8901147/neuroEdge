@@ -872,19 +872,6 @@ def reader_thread_main(ser, latest):
         latest.mark_port_error(str(exc))
 
 
-def emg_percentile(values, pct):
-    """Robust order-statistic helper: `values[round(pct/100 * (n-1))]` of
-    the sorted list. Returns 0.0 for an empty list. Superseded by
-    emg_mean_std() for calibrate_emg_threshold() itself (2026-09-12, see
-    that function's docstring) but kept since it's a reasonable general-
-    purpose helper, not something specifically wrong."""
-    if not values:
-        return 0.0
-    ordered = sorted(values)
-    idx = int(round((pct / 100.0) * (len(ordered) - 1)))
-    return ordered[idx]
-
-
 def emg_mean_std(values):
     """Mean and population standard deviation of a list of raw window
     values. Used for calibrate_emg_threshold()'s baseline statistics
@@ -892,9 +879,8 @@ def emg_mean_std(values):
     after a real failure: a held "clench" swung between 2300 and 3519
     within the same 3.5s window on real hardware, entirely overlapping
     the relaxed baseline's range -- relaxed_max ended up >= contracted_min,
-    the exact inversion emg_percentile's docstring warned single-outlier
-    windows could cause, just from genuine contraction-strength variance
-    this time, not ADC jitter). mean + k*SD anchors the threshold to the
+    an inversion a percentile split invites, here from genuine
+    contraction-strength variance, not ADC jitter). mean + k*SD anchors the threshold to the
     resting baseline's own noise statistics instead of trying to
     interpolate between two independently-noisy, potentially-overlapping
     samples -- standard practice in sEMG onset detection (e.g. Shewhart-
@@ -939,11 +925,11 @@ def capture_emg_window(latest, seconds, tail_seconds, label, verbose=True):
 
 
 def send_emg_threshold(ser, threshold, release=None):
-    """Sends phase3_control_loop_main.cpp's live threshold-update command:
-    "T<uint>\\n", parsed non-blockingly (one byte per main-loop pass, never
-    stalling it) by that file's main loop and applied via
-    GripStateMachine::set_threshold() -- see that file's kFallbackThreshold
-    comment for the full design. Applies immediately; no reflash, no boot
+    """Sends the firmware's live threshold-update command: "T<uint>\\n",
+    parsed non-blockingly (one byte per main-loop pass, never stalling it:
+    poll_threshold_update() in firmware/src/phase3/host_link.hpp) and
+    applied via GripStateMachine::set_thresholds() -- see kFallbackThreshold
+    in phase3_control_loop_main.cpp for the full design. Applies immediately; no reflash, no boot
     gate, works whether the board just booted or has been streaming for an
     hour.
 
@@ -1192,42 +1178,6 @@ def rescale(value, in_lo, in_hi, out_lo, out_hi):
     clamped = clamp(value, in_lo, in_hi)
     t = (clamped - in_lo) / (in_hi - in_lo)
     return out_lo + t * (out_hi - out_lo)
-
-
-def apply_anchor_map(anchors, x, out_lo, out_hi):
-    """Piecewise-linear map through MEASURED (x, y) anchor points, clamped
-    to [out_lo, out_hi] (either order). x is a decoded sensor value (e.g.
-    pitch_equiv in radians), y is the MeArm model ctrl that value should
-    produce -- both captured together by calibrate_mearm_alignment.py while
-    the operator holds a real pose that matches a known model pose, so polarity,
-    range and center offset all come from data instead of being assumed
-    (the full-anatomical-ROM rescale() this replaces compressed a ~90deg
-    real arm raise into ~14deg of model motion).
-
-    Needs >=2 anchors with distinct x (sorted internally, so caller order
-    doesn't matter). Between anchors it interpolates; outside them it
-    extrapolates along the nearest end segment until the clamp -- with 3
-    anchors (e.g. RIGHT/HANG/LEFT) each side gets its own slope, which is
-    what handles a decode that's asymmetric left vs. right (real hardware,
-    2026-09-13: RIGHT_TWIST decoded to roll -0.63 rad vs. LEFT_TWIST's
-    +1.20)."""
-    pts = sorted((float(a), float(b)) for a, b in anchors)
-    if len(pts) < 2:
-        raise ValueError("apply_anchor_map needs at least 2 anchors")
-    for (xa, _), (xb, _) in zip(pts, pts[1:]):
-        if xb - xa < 1e-6:
-            raise ValueError(f"anchors must have distinct x values (got {xa} and {xb})")
-    if x <= pts[0][0]:
-        (xa, ya), (xb, yb) = pts[0], pts[1]
-    elif x >= pts[-1][0]:
-        (xa, ya), (xb, yb) = pts[-2], pts[-1]
-    else:
-        for i in range(len(pts) - 1):
-            if pts[i][0] <= x <= pts[i + 1][0]:
-                (xa, ya), (xb, yb) = pts[i], pts[i + 1]
-                break
-    y = ya + (x - xa) * (yb - ya) / (xb - xa)
-    return clamp(y, min(out_lo, out_hi), max(out_lo, out_hi))
 
 
 # Automatic sensor-health checks (tools/sensor_health.py; SESSION_LOG 2026-09-28): after a day lost to loose IMU wiring
@@ -1974,7 +1924,7 @@ def main():
 
     # 2026-09-09: tells the firmware which IMUs are allowed to fail their
     # wake write without halting (read_optional_sensors_config() in
-    # phase3_control_loop_main.cpp) -- replaces the old kRequireShoulderImu/
+    # firmware/src/phase3/host_link.hpp) -- replaces the old kRequireShoulderImu/
     # kRequireElbowImu compile-time constants, which needed an edit+reflash
     # every time the bench sensor configuration changed. Best-effort: only
     # takes effect if the board happens to be within its ~300ms boot window
@@ -2052,8 +2002,7 @@ def main():
         apply_emg_threshold(args, ser, latest)
 
     # 2026-09-05, second pass: calibration baseline moved back to "arm
-    # hangs at side" (see SHOULDER_PITCH_FORWARD_OFFSET's comment above).
-    # FORWARD takes the old fwd slot (pitch axis: hang-down <-> forward
+    # hangs at side". FORWARD takes the old fwd slot (pitch axis: hang-down <-> forward
     # reach). LEFT_TWIST takes the abd slot (roll axis) instead of the old
     # LEFT_A -- a real capture via log_raw_imu.py (raw_imu_twist_check.json)
     # showed a plain horizontal left/right sweep barely changes shoulder_raw

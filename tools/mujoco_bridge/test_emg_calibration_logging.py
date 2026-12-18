@@ -14,7 +14,10 @@ Usage:
     python3 tools/mujoco_bridge/test_emg_calibration_logging.py
 """
 
+import contextlib
+import io
 import json
+import math
 import shutil
 import sys
 import tempfile
@@ -154,6 +157,28 @@ class SummarizeEmgCalibrationLogsTest(unittest.TestCase):
         self.assertEqual(len(entries), 2)
         self.assertEqual(len(suspect_entries), 1)
         self.assertEqual(suspect_entries[0][1]["timestamp"], "2026-09-13_110000")
+
+    def test_grip_level_is_the_mean_window_midpoint_the_calibration_compares(self):
+        # emg_max alone (contracted_mean) reads higher than the midpoints the SUSPECT check uses.
+        tail = [(0.0, 2000, 3000), (0.01, 2200, 3400)]
+        self.assertEqual(summarize.grip_level({"contracted_tail_raw": tail}),
+                         sum(rdl.emg_window_midpoints(tail)) / len(tail))
+        self.assertTrue(math.isnan(summarize.grip_level({"contracted_mean": 3200})))
+
+    def test_main_prints_the_grip_level_and_its_margin(self):
+        self._write("2026-09-13_100000_SUSPECT.json", timestamp="2026-09-13_100000", suspect=True,
+                    threshold=2700, contracted_mean=3200, emg_threshold_k=20.0, git_commit="aaa",
+                    contracted_tail_raw=[[0.0, 2000, 3000], [0.01, 2200, 3400]])
+        old_argv = sys.argv
+        sys.argv = ["summarize_emg_calibration_logs.py", "--log-dir", str(self.tmp_dir)]
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                summarize.main()
+        finally:
+            sys.argv = old_argv
+        row = out.getvalue().splitlines()[2].split()
+        self.assertEqual(row[4:7], ["2650", "-50", "SUSPECT"])
 
 
 if __name__ == "__main__":

@@ -6,8 +6,9 @@
 writes include/edgeneuro/control/mearm_envelope_data.hpp (the table the firmware clamp uses) and
 data/envelope_golden.csv (what tests/test_pulse_envelope.cpp checks the C++ clamp against).
 
-Evidence (SESSION_LOG 2026-09-27): only the three runs made with the fixed tool AND cause labels -- run 1 had a tool that
-jumped and lost steps, run 2 had no cause labels (collisions were mixed in as if they were the linkage). Every stop of ANY
+Evidence: only the runs made with the fixed tool AND cause labels, the five in SOURCES (three on 2026-09-27, two on
+2026-09-28). Of the 2026-09-27 runs, run 1 had a tool that jumped and lost steps, and run 2 had no cause labels
+(collisions were mixed in as if they were the linkage; SESSION_LOG 2026-09-27). Every stop of ANY
 cause counts (a claw hitting the base plate is as bad for the hardware as a linkage binding). The table is deliberately
 coarse and conservative:
   * one elbow window per MEASURED shoulder position (repeats combined: the lowest upper stop, the highest lower stop,

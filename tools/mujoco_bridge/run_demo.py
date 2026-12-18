@@ -26,10 +26,11 @@ CSV_PATH = REPO_ROOT / "data" / "wearable_1emg_12imu.csv"
 SCENE_XML = REPO_ROOT / "tools" / "mujoco_bridge" / "arm_hand_scene.xml"
 
 # Actuators driven by the smoothed grip scalar g in [0,1]: ctrl = g * GRIP_SCALE * upper_range.
-# GRIP_SCALE caps how far fingers curl -- verified empirically by stepping the
-# simulation directly: closing fingers all the way to their full range slammed
-# them past the grasp object hard enough to knock it off its pedestal instead
-# of trapping it; 0.45 is the largest scale that held the object in testing.
+# GRIP_SCALE caps how far fingers curl: closing fingers all the way to their
+# full range slammed them past the grasp object hard enough to knock it off
+# its pedestal instead of trapping it. Same value as run_demo_live.py's
+# GRIP_SCALE; see its comment for how 0.57 was chosen (0.6 slipped after
+# 6-10 s).
 # Abduction/thumb-base actuators are left at ctrl=0 (valid neutral) -- not driven this iteration.
 #
 # 2026-09-02: retargeted to unitree_g1's left hand (thumb x3, index x2,
@@ -40,7 +41,7 @@ SCENE_XML = REPO_ROOT / "tools" / "mujoco_bridge" / "arm_hand_scene.xml"
 # rig's joint conventions -- this file will run without crashing, but the
 # resulting arm pose won't be meaningfully tuned against G1's different
 # ranges/offset until that CSV (or this script's use of it) is revisited.
-GRIP_SCALE = 0.6
+GRIP_SCALE = 0.57
 GRIP_ACTUATORS = {
     "left_hand_thumb_1_joint": 1.0472,
     "left_hand_thumb_2_joint": 1.74533,
