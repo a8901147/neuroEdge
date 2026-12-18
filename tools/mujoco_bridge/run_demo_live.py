@@ -246,13 +246,18 @@ ELBOW_ACTUATOR = "left_elbow_joint"
 ELBOW_OFFSET = 1.28
 ELBOW_RANGE = (-1.0472, 1.28)
 
-# Identical to run_demo.py's LINE_RE -- the firmware's tick line starts with
-# the same fields as the CSV-replay binary's output, on purpose, so this
-# same pattern parses either source.
+# One number as the firmware prints it (e.g. +0.020), then a space or the end
+# of the line. A line broken mid-number (0.0000.0) does not match, so it is
+# printed as [FW] instead of float() raising in the reader thread.
+NUM = r"[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?(?=\s|$)"
+
+# The same fields as run_demo.py's LINE_RE -- the firmware's tick line starts
+# with the same fields as the CSV-replay binary's output, on purpose, so this
+# pattern parses either source.
 LINE_RE = re.compile(
-    r"tick=(?P<tick>\d+) grip=(?P<grip>[-\d.eE+]+) gripping=(?P<gripping>\d) "
-    r"shoulder_pitch=(?P<shoulder_pitch>[-\d.eE+]+) shoulder_roll=(?P<shoulder_roll>[-\d.eE+]+) "
-    r"elbow=(?P<elbow>[-\d.eE+]+)"
+    rf"tick=(?P<tick>\d+) grip=(?P<grip>{NUM}) gripping=(?P<gripping>\d) "
+    rf"shoulder_pitch=(?P<shoulder_pitch>{NUM}) shoulder_roll=(?P<shoulder_roll>{NUM}) "
+    rf"elbow=(?P<elbow>{NUM})"
 )
 
 # shoulder_raw_ax/ay/az: the UNMAPPED accelerometer axes, present later on the
@@ -272,12 +277,12 @@ LINE_RE = re.compile(
 # when only looking at this script's own post-decode pitch/roll numbers
 # wasn't convincing enough on its own.
 SHOULDER_RAW_RE = re.compile(
-    r"shoulder_raw_ax=(?P<shoulder_raw_ax>[-\d.eE+]+) "
-    r"shoulder_raw_ay=(?P<shoulder_raw_ay>[-\d.eE+]+) "
-    r"shoulder_raw_az=(?P<shoulder_raw_az>[-\d.eE+]+) "
-    r"shoulder_raw_gx=(?P<shoulder_raw_gx>[-\d.eE+]+) "
-    r"shoulder_raw_gy=(?P<shoulder_raw_gy>[-\d.eE+]+) "
-    r"shoulder_raw_gz=(?P<shoulder_raw_gz>[-\d.eE+]+)"
+    rf"shoulder_raw_ax=(?P<shoulder_raw_ax>{NUM}) "
+    rf"shoulder_raw_ay=(?P<shoulder_raw_ay>{NUM}) "
+    rf"shoulder_raw_az=(?P<shoulder_raw_az>{NUM}) "
+    rf"shoulder_raw_gx=(?P<shoulder_raw_gx>{NUM}) "
+    rf"shoulder_raw_gy=(?P<shoulder_raw_gy>{NUM}) "
+    rf"shoulder_raw_gz=(?P<shoulder_raw_gz>{NUM})"
 )
 
 # elbow_raw_ax/ay/az -- always sent (not just diagnostic), same as
@@ -287,9 +292,9 @@ SHOULDER_RAW_RE = re.compile(
 # elbow-flexion fixtures, which need real elbow_raw data the same way its
 # shoulder fixtures needed real shoulder_raw data).
 ELBOW_RAW_RE = re.compile(
-    r"elbow_raw_ax=(?P<elbow_raw_ax>[-\d.eE+]+) "
-    r"elbow_raw_ay=(?P<elbow_raw_ay>[-\d.eE+]+) "
-    r"elbow_raw_az=(?P<elbow_raw_az>[-\d.eE+]+)"
+    rf"elbow_raw_ax=(?P<elbow_raw_ax>{NUM}) "
+    rf"elbow_raw_ay=(?P<elbow_raw_ay>{NUM}) "
+    rf"elbow_raw_az=(?P<elbow_raw_az>{NUM})"
 )
 
 # emg_min/emg_max: raw 12-bit ADC envelope window (0-4095), always sent
@@ -812,7 +817,6 @@ def reader_thread_main(ser, latest):
                     continue
                 diag_match = DIAG_LINE_RE.search(line)
                 if diag_match:
-                    latest.last_diag_text = line    # 2026-09-28: the raw line, for sensor_health's hardware counters
                     latest.update_diag(
                         int(diag_match.group("shoulder_completions")),
                         int(diag_match.group("elbow_completions")),
@@ -825,6 +829,8 @@ def reader_thread_main(ser, latest):
                         diag_match.group("shoulder_required") == "1",
                         diag_match.group("elbow_required") == "1",
                     )
+                    # the raw line, for sensor_health; set after update_diag, so a new line is seen with its own counts
+                    latest.last_diag_text = line
                     diag_key = (
                         diag_match.group("shoulder_nacks"), diag_match.group("shoulder_timeouts"),
                         diag_match.group("elbow_nacks"), diag_match.group("elbow_timeouts"),
@@ -1500,7 +1506,7 @@ def capture_calibration_poses(latest, ignore=()):
         latest, "LEFT_TWIST: back to BASELINE (hanging) first, then, elbow straight, swing the arm fully left, turning the thumb up.",
         ref_raw=baseline_raw, min_tilt_deg=MIN_CALIBRATION_TILT_DEG, ignore=ignore)
     right_twist_raw, _ = calibrate_pose(
-        latest, "RIGHT_TWIST (a check, not part of the calibration basis): back to BASELINE (hanging) first, then, "
+        latest, "RIGHT_TWIST: back to BASELINE (hanging) first, then, "
                 "elbow straight, swing the arm fully right, turning the thumb down.",
         ref_raw=baseline_raw, min_tilt_deg=MIN_CALIBRATION_TILT_DEG, ignore=ignore)
     return {"captured_at": time.strftime("%Y-%m-%d %H:%M:%S"), "baseline_raw": list(baseline_raw),
@@ -1902,9 +1908,10 @@ def main():
         "--skip-emg-calibration", action="store_true",
         help="skip the interactive relax/clench EMG threshold prompts and send a previously-"
              "saved threshold (from --calibration-file) to the board instead -- same file, same "
-             "read-merge-write as --skip-calibration/shoulder above, just a different key. Unlike "
-             "shoulder, there's no physical-mount caveat: a saved threshold only goes stale if the "
-             "MyoWare gain trim pot gets touched, not from remounting anything.",
+             "read-merge-write as --skip-calibration/shoulder above, just a different key. Reuse it "
+             "only in the same posture and the same wearing: the relaxed EMG level about doubled "
+             "on standing up, changed each time the electrodes were put back on and drifted within "
+             "minutes (PRD.md, docs/EVALUATION.md E5).",
     )
     parser.add_argument(
         "--optional-sensors", default="",
@@ -2037,12 +2044,8 @@ def main():
     # EMG threshold: same --skip-*/default-calibrates pattern as shoulder
     # above, sharing the same calibration file (save_calibration_fields'
     # read-merge-write means neither one clobbers the other). Placed here
-    # (after latest.is_ready(), so emg_min/emg_max is already flowing) --
-    # unlike shoulder, EMG calibration has no physical mount/strap
-    # dependency to invalidate a saved value, so --skip-emg-calibration
-    # doesn't need a "hasn't changed since" caveat the way
-    # --skip-calibration's docstring has -- it only goes stale if the
-    # MyoWare gain trim pot gets touched.
+    # (after latest.is_ready(), so emg_min/emg_max is already flowing). A
+    # saved threshold goes stale too (--skip-emg-calibration's help).
     if "emg" in optional_sensors:
         print("emg is marked optional; skipping the EMG threshold calibration.")
     else:
@@ -2113,7 +2116,7 @@ def main():
                 ref_raw=baseline_raw, min_tilt_deg=MIN_CALIBRATION_TILT_DEG)
 
             right_twist_raw, _ = _calibrate_pose(
-                "RIGHT_TWIST (a check, not part of the calibration basis): back to BASELINE (hanging) first, then, "
+                "RIGHT_TWIST: back to BASELINE (hanging) first, then, "
                 "elbow straight, swing the arm fully right, turning the thumb down.",
                 ref_raw=baseline_raw, min_tilt_deg=MIN_CALIBRATION_TILT_DEG)
 

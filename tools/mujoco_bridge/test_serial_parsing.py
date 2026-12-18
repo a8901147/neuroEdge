@@ -13,6 +13,8 @@ Usage:
     python3 tools/mujoco_bridge/test_serial_parsing.py
 """
 
+import contextlib
+import io
 import sys
 import unittest
 from pathlib import Path
@@ -169,6 +171,39 @@ class GrippingFieldTest(unittest.TestCase):
         self.assertTrue(latest.snapshot_gripping())
         latest.update(0.5, False, 0.1, 0.2, 0.3)
         self.assertFalse(latest.snapshot_gripping())
+
+
+class MalformedNumberTest(unittest.TestCase):
+    """A line broken mid-number can read 0.0000.0, or a field can run into other text. It must not match (so float() never sees it) and must not stop
+    the reader thread: the next good line is still parsed."""
+
+    def test_a_number_with_two_points_does_not_match(self):
+        for field, bad in (("grip=0.500", "0.0000.0"), ("elbow=0.678", "0.0000.0"),
+                           ("shoulder_raw_ax=+0.020", "0.0000.0"), ("elbow=0.678", "0.678X")):
+            with self.subTest(field=field, bad=bad):
+                broken = FULL_LINE.replace(field, field.split("=")[0] + "=" + bad)
+                pattern = rdl.SHOULDER_RAW_RE if field.startswith("shoulder_raw") else rdl.LINE_RE
+                self.assertIsNone(pattern.search(broken))
+
+    def test_the_reader_keeps_going_after_a_malformed_line(self):
+        good = OneLineOneFrameTest.line(0.1, 0.2, 0.3)
+        broken = OneLineOneFrameTest.line(0.7, 0.8, 0.9).replace(b"elbow=0.9000", b"elbow=0.0000.0")
+        latest = rdl.LatestSample()
+
+        class Port:
+            chunks = [broken, good]
+
+            def read(self, _n):
+                if self.chunks:
+                    return self.chunks.pop(0)
+                raise rdl.serial.SerialException("done")   # ends reader_thread_main (it records the error)
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rdl.reader_thread_main(Port(), latest)
+        self.assertIn("[FW] tick=1", out.getvalue())          # the malformed line is shown, not parsed
+        frame = latest.snapshot_frame()
+        self.assertEqual((frame.shoulder_raw[0], frame.elbow_raw[0], frame.elbow), (0.1, 0.2, 0.3))
 
 
 class OneLineOneFrameTest(unittest.TestCase):

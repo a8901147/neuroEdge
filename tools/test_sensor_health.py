@@ -477,5 +477,24 @@ class PollerHardwareTest(unittest.TestCase):
             poller.poll(now)
         self.assertEqual(mon.report(now).warnings, [])
 
+    def test_a_sensor_stuck_at_0_completions_stays_a_fault(self):
+        # the counts do not change from one diag line to the next, but each new line still says "0 reads"
+        latest = FromLatestSampleTest.FakeLatest()
+        latest.shoulder_completions = 0
+        mon = sh.HealthMonitor()
+        poller = sh.LatestSamplePoller(latest, mon)
+        rng = random.Random(7)
+        now = 0.0
+        for i in range(6000):                                   # 6 s, one diag line a second
+            now += 0.001
+            if i % 10 == 0:
+                latest.raw, latest.elbow_raw = noisy(HANG, rng), noisy(FORE_OK, rng)
+                latest.last_update_monotonic = now
+            if i % 1000 == 0:
+                latest.last_diag_text = diag()
+            poller.poll(now)
+        self.assertIn(("upper_arm", "no_response"), [(p.sensor, p.kind) for p in mon.report(now).problems])
+
+
 if __name__ == "__main__":
     unittest.main()
