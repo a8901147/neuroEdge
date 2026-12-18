@@ -47,7 +47,8 @@ inline const ServoAngleMap& claw_map() {      // grip (0..1) -> claw
 // (servo_startup_ramp.hpp says what that can and cannot do).
 // Rest pulses were chosen 2026-09-26 by looking at the real arm with base/shoulder/elbow
 // at 1500us (a mid-reach pose, nothing at a mechanical limit) and the claw open at 1300us.
-// They are a reasonable start, NOT a measured "safe" pose. The claw's rest equals what a
+// They were picked by eye, not measured. The shoulder/elbow pair is inside the measured
+// envelope, on its boundary (test_pulse_envelope.cpp). The claw's rest equals what a
 // relaxed hand (grip = 0) already commands, so it does not move at boot. 1300 is the claw's
 // measured END of travel: holding a servo against its stop can buzz and heat it -- watch for
 // that, and pull the rest in by a few tens of us if it does.

@@ -51,6 +51,12 @@ versions follow [Semantic Versioning](https://semver.org/). What was verified on
   only.
 
 ### Fixed
+- `firmware/README.md` and PRD R3 no longer say the main loop never blocks: after a read stuck for more than 50 ms,
+  the I2C bus clear and the sensor wake-up block it (PRD §7).
+- PRD and `mearm_drive.hpp` no longer call the start pose known-safe. It was picked by eye; its shoulder/elbow pair is
+  inside the measured envelope, which `mearm_servo_maps.hpp` now says.
+- PRD's reason for dropping a gyro-based base (gyro noise while gripping ~100× the noise at rest) was measured before
+  the 5 Hz DLPF; it now says so, and that the comparison needs repeating.
 - `run_demo_live.py`'s serial reader no longer stops on a line broken mid-number (`0.0000.0`): such a line does not
   match and is printed as `[FW]`; before, `float()` raised in the reader thread and the app then reported no data
   from the board.
