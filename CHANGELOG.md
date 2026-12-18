@@ -50,6 +50,16 @@ versions follow [Semantic Versioning](https://semver.org/). What was verified on
   only.
 
 ### Fixed
+- `run_demo_live.py`'s serial reader no longer stops on a line broken mid-number (`0.0000.0`): such a line does not
+  match and is printed as `[FW]`; before, `float()` raised in the reader thread and the app then reported no data
+  from the board.
+- A sensor that keeps reporting 0 completed I2C reads stays a `no_response` fault; before, the fault faded out
+  2.5 s after the first such diag line, because the health check only took counts that changed.
+- `run_demo_live.py` no longer calls RIGHT_TWIST a check outside the calibration: both paths send the calibration to
+  the board, where it sets the base's right swing, and a calibration whose RIGHT_TWIST is not to the right of FORWARD
+  is refused.
+- `--skip-emg-calibration`'s help said a saved threshold goes stale only if the MyoWare gain is turned; the relaxed
+  level also moves with posture, re-attached electrodes and wear time (PRD §7, E5).
 - `run_demo_live.py` waits for the board's first diag line before sending the arm calibration, so a calibration the
   board applied earlier in the same boot no longer reads as confirming the new one. Without a diag line it does not
   send.

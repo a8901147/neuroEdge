@@ -298,10 +298,13 @@ class LatestSamplePoller:
             self._seen = stamp
             self.monitor.add_sample(now, self.latest.snapshot_shoulder_raw(), self.latest.snapshot_elbow_raw())
         text = getattr(self.latest, "last_diag_text", None)
-        if text is not None and text is not self._diag_text_seen:
+        new_line = text is not None and text is not self._diag_text_seen
+        if new_line:
             self._diag_text_seen = text
             self.monitor.add_hardware(now, parse_diag_line(text))
+        # every new diag line refreshes the counts, also unchanged ones: a sensor stuck at 0 completions stays a fault
+        # instead of fading out after DIAG_VALID_S
         diag = (getattr(self.latest, "shoulder_completions", None), getattr(self.latest, "elbow_completions", None))
-        if diag != (None, None) and (diag != self._diag_seen or self.monitor._diag is None):
+        if diag != (None, None) and (new_line or diag != self._diag_seen or self.monitor._diag is None):
             self._diag_seen = diag
             self.monitor.add_diag(now, *diag)
