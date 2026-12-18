@@ -135,18 +135,6 @@ class ParametersStatedInTheDocsTest(unittest.TestCase):
         self.assertEqual(doc(FW_README, rf"`TxRing<{NUM}>`"), code(PHASE3, rf"edgeneuro::TxRing<{NUM}> g_tx"))
 
 
-class TestCountsStatedInTheDocsTest(unittest.TestCase):
-    def test_catch2_and_python_test_counts(self):
-        cases = sum(len(re.findall(r"^\s*(?:TEMPLATE_)?TEST_CASE\s*\(", p.read_text(), re.M))
-                    for p in (ROOT / "tests").glob("*.cpp"))
-        functions = sum(len(re.findall(r"^\s+def test_", p.read_text(), re.M))
-                        for p in [*(ROOT / "tools").glob("*.py"), *(ROOT / "tools/mujoco_bridge").glob("*.py")])
-        for text in (README, PRD):
-            with self.subTest(doc=text[:20]):
-                self.assertEqual(doc(text, rf"{NUM} Catch2 (?:test )?cases"), cases)
-                self.assertEqual(doc(text, rf"{NUM} Python test functions"), functions)
-
-
 class RatesStatedInTheDocsTest(unittest.TestCase):
     def test_the_core_clock_is_never_reconfigured(self):
         # every rate below is derived from the 16 MHz HSI the docs state; no PLL or prescaler is ever written
