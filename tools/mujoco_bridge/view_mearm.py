@@ -1,6 +1,6 @@
 """Opens mearm_scene.xml in MuJoCo's interactive viewer -- no live sensor
 connection, no control logic, just a free-standing look/drag/inspect tool
-for the MeArm digital-twin model (see that file's own header comment for
+for the MeArm model (see that file's own header comment for
 where it came from and what's still unverified about it).
 
 Must run as `mjpython view_mearm.py`, not plain `python3` -- same
