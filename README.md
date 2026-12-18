@@ -206,7 +206,7 @@ skip flags, a new calibration is saved into that file).
 
 | Tool | Use it to |
 | --- | --- |
-| `tools/check_hardware_ready.py` | Check the ST-Link, the USB-serial adapter and the board first. `--boot-check`: did the app start? `--sensors`: is both IMUs' live data healthy? `--live-check`: flash `phase3_control_loop` from `firmware/build`, then check that both IMUs woke up and are being read. `--i2c-scan`: do 0x68 and 0x69 answer? (It flashes a scan firmware; flash `phase3_control_loop` back afterwards.) |
+| `tools/check_hardware_ready.py` | Check the ST-Link, the USB-serial adapter and the board first. `--boot-check`: did the app start? `--sensors`: is both IMUs' live data healthy? `--live-check`: flash `phase3_control_loop` from `firmware/build` (servos off; `--build-dir firmware/build-servos` for the servo build), then check that both IMUs woke up and are being read. `--i2c-scan`: do 0x68 and 0x69 answer? (It flashes a scan firmware; flash `phase3_control_loop` back afterwards.) |
 | `tools/watch_imu_raw.py`, `tools/watch_emg_raw.py` | Watch raw IMU or EMG data live, unprocessed. |
 | `tools/capture_arm_motion.py [--set base_raise\|emg]` | Record real arm motion (and EMG) around the demo task, to tune filters from data. |
 | `tools/measure_servo_response.py` | Record the pulses the board actually sends to the servos (TIM3 CCR1–4 over SWD), phase by phase. |

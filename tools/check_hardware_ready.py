@@ -456,21 +456,32 @@ def check_sensors(port, seconds=3.0):
     return ok
 
 
-def run_live_check(port: str) -> bool:
+def servos_enabled(build_dir: Path):
+    """EDGENEURO_DRIVE_SERVOS in build_dir's CMakeCache.txt: True or False, None if the cache has no such entry."""
+    cache = build_dir / "CMakeCache.txt"
+    if not cache.exists():
+        return None
+    for line in cache.read_text(errors="replace").splitlines():
+        if line.startswith("EDGENEURO_DRIVE_SERVOS:"):
+            return line.split("=", 1)[1].strip().upper() in ("ON", "TRUE", "1", "YES", "Y")
+    return None
+
+
+def run_live_check(port: str, build_dir: Path = BUILD_DIR) -> bool:
     print(f"\n--- Live check (flashes firmware/src/{LIVE_TARGET}_main.cpp) ---")
-    if not BUILD_DIR.exists():
-        print(f"[FAIL] {BUILD_DIR} does not exist -- run cmake configure first")
+    if not build_dir.exists():
+        print(f"[FAIL] {build_dir} does not exist -- run cmake configure first")
         return False
 
     build = subprocess.run(
-        ["cmake", "--build", str(BUILD_DIR), "--target", LIVE_TARGET],
+        ["cmake", "--build", str(build_dir), "--target", LIVE_TARGET],
         capture_output=True, text=True, timeout=120,
     )
     if build.returncode != 0:
         print("[FAIL] build failed:\n" + build.stdout[-2000:] + build.stderr[-2000:])
         return False
 
-    binary = BUILD_DIR / LIVE_TARGET
+    binary = build_dir / LIVE_TARGET
     addrs = _nm_addresses(binary)
     required = ["g_wake_result_shoulder", "g_wake_result_elbow"]
     missing = [n for n in required if n not in addrs]
@@ -479,14 +490,17 @@ def run_live_check(port: str) -> bool:
         return False
 
     flash = subprocess.run(
-        ["cmake", "--build", str(BUILD_DIR), "--target", f"flash_{LIVE_TARGET}"],
+        ["cmake", "--build", str(build_dir), "--target", f"flash_{LIVE_TARGET}"],
         capture_output=True, text=True, timeout=60,
     )
     flash_out = flash.stdout + flash.stderr
     if "** Programming Finished **" not in flash_out or "** Verified OK **" not in flash_out:
         print("[FAIL] flash failed:\n" + flash_out[-2000:])
         return False
-    print(f"[OK  ] flashed {LIVE_TARGET}")
+    print(f"[OK  ] flashed {LIVE_TARGET} from {build_dir}")
+    if not servos_enabled(build_dir):
+        print("[NOTE] this build does not drive the servos (EDGENEURO_DRIVE_SERVOS is not ON), so the arm stays still "
+              f"until a servo build is flashed, e.g. with --build-dir {FIRMWARE_DIR / 'build-servos'}")
 
     if not check_boot_reached_app():
         return False
@@ -679,6 +693,11 @@ def main() -> None:
         help="flash phase3_control_loop, then check that both IMUs woke up and are read and the shoulder data changes",
     )
     parser.add_argument(
+        "--build-dir", type=Path, default=BUILD_DIR,
+        help="the build --live-check flashes (default: firmware/build); only a build configured with "
+             "-DEDGENEURO_DRIVE_SERVOS=ON, such as firmware/build-servos, drives the arm",
+    )
+    parser.add_argument(
         "--sensors", action="store_true",
         help="read the running phase3_control_loop for 3 s (nothing is flashed) and check both MPU6050s are healthy",
     )
@@ -718,7 +737,7 @@ def main() -> None:
             print("\n[SKIP] live check needs both a working ST-Link and USB-TTL port -- fix the above first")
             live_ok = False
         else:
-            live_ok = run_live_check(port)
+            live_ok = run_live_check(port, args.build_dir)
 
     if not (basic_ok and i2c_ok and live_ok and sensors_ok):
         sys.exit(1)
