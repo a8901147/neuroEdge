@@ -228,12 +228,14 @@ public:
     void reset_counts() { nack_count_ = 0; timeout_count_ = 0; }
 
     // True once after a NACK or timeout: the device may have reset into SLEEP, so the caller wakes it again on its next
-    // completed read instead of trusting the data.
+    // completed read, sets its DLPF again, and drops that read.
     bool consume_needs_rewake() {
         bool v = needs_rewake_;
         needs_rewake_ = false;
         return v;
     }
+    // A wake that failed is tried again after the next completed read.
+    void request_rewake() { needs_rewake_ = true; }
 
     // Returns true on the call that completes the read; buf() then holds it until the next begin().
     bool step(uint32_t current_tick) {
