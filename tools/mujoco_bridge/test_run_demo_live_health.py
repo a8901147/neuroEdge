@@ -145,6 +145,8 @@ def run_main(board, argv_extra, ticks=600, inputs=None, patches=()):
         st.enter_context(mock.patch("builtins.input", inputs or (lambda *a: "")))
         st.enter_context(mock.patch.object(rdl.time, "sleep", lambda s: real_sleep(min(s, 0.01))))
         st.enter_context(mock.patch.object(rdl, "CAL_CONFIRM_TIMEOUT_S", 0.05))   # this fake board never confirms
+        # nor waits for its first diag line (~0.8 s in): the reads counted meanwhile would move each test's events
+        st.enter_context(mock.patch.object(rdl, "CAL_DIAG_WAIT_S", 0.05))
         for p in patches:
             st.enter_context(p)
         st.enter_context(contextlib.redirect_stdout(out))
@@ -220,7 +222,9 @@ class CalibrationToBoardTest(unittest.TestCase):
     def test_skip_calibration_sends_the_saved_calibration_to_the_board(self):
         import mearm_calibration_link as link
         board = Board(fx.LEFT)
-        run_main(board, ["--skip-calibration"], ticks=50)
+        # sent right after loading, so it waits for the board's first diag line as the real run does
+        run_main(board, ["--skip-calibration"], ticks=50,
+                 patches=[mock.patch.object(rdl, "CAL_DIAG_WAIT_S", rdl.CAL_DIAG_WAIT_S)])
         self.assertIn(link.encode(SAVED), board.written)
 
     def test_a_fresh_interactive_calibration_is_sent_too(self):
