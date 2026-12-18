@@ -79,6 +79,11 @@ versions follow [Semantic Versioning](https://semver.org/). What was verified on
   is refused.
 - `--skip-emg-calibration`'s help said a saved threshold goes stale only if the MyoWare gain is turned; the relaxed
   level also moves with posture, re-attached electrodes and wear time (PRD §7, E5).
+- After an I2C NACK or timeout, the firmware woke the IMU again but did not set its 5 Hz DLPF, which a reset
+  returns to 260 Hz; the once-a-second power check then saw an awake sensor and left the DLPF as it was until reboot.
+  The wake now sets the DLPF too, and the first read after the NACK, which may come from a sleeping sensor, is dropped
+  instead of going into the readings and the shoulder filter. When either wake write fails, here or after the power
+  check, both are tried again after the next completed read, as is a DLPF write that failed at boot.
 - `run_demo_live.py` waits for the board's first diag line before sending the arm calibration, so a calibration the
   board applied earlier in the same boot no longer reads as confirming the new one. Without a diag line it does not
   send.

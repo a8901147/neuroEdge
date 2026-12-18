@@ -126,9 +126,10 @@ int main(void) {
         }
     }
 
-    // DLPF on both, regardless of the wake result: a missing optional sensor just gets a failed write.
-    mpu6050_write_reg_blocking(kShoulderImuAddr, kMpu6050ConfigReg, kDlpfCfg6);
-    mpu6050_write_reg_blocking(kElbowImuAddr, kMpu6050ConfigReg, kDlpfCfg6);
+    // DLPF on both, regardless of the wake result: a missing optional sensor just gets a failed write. A sensor whose
+    // write failed is woken and set again after its first completed read (request_rewake below).
+    const bool shoulder_dlpf_set = mpu6050_write_reg_blocking(kShoulderImuAddr, kMpu6050ConfigReg, kDlpfCfg6) == 0;
+    const bool elbow_dlpf_set = mpu6050_write_reg_blocking(kElbowImuAddr, kMpu6050ConfigReg, kDlpfCfg6) == 0;
 
     usart2_send_string("EMG threshold: fallback=");
     usart2_send_uint((uint32_t)kFallbackThreshold);
@@ -173,6 +174,8 @@ int main(void) {
     // NACKed or timed out -- so a dead sensor cannot starve the healthy one.
     ImuReader shoulder_reader(kShoulderImuAddr);
     ImuReader elbow_reader(kElbowImuAddr);
+    if (!shoulder_dlpf_set) shoulder_reader.request_rewake();
+    if (!elbow_dlpf_set) elbow_reader.request_rewake();
     bool active_is_shoulder = true;
     // Once a second per sensor, the next read is its power registers instead of its data (mpu6050_power_check.hpp).
     edgeneuro::mpu6050::HealthSchedule shoulder_power_schedule(1000u);
@@ -242,8 +245,11 @@ int main(void) {
                 } else {
                     g_power_resets_elbow = g_power_resets_elbow + 1u;
                 }
-                mpu6050_write_reg_blocking(addr, 0x6Bu, edgeneuro::mpu6050::kPwrMgmt1Awake);
-                mpu6050_write_reg_blocking(addr, kMpu6050ConfigReg, kDlpfCfg6);
+                // If either write fails, the wake below tries both again after the next completed read: this check
+                // alone would see an awake sensor and leave its DLPF at 260 Hz.
+                const bool woken = mpu6050_write_reg_blocking(addr, 0x6Bu, edgeneuro::mpu6050::kPwrMgmt1Awake) == 0 &&
+                                   mpu6050_write_reg_blocking(addr, kMpu6050ConfigReg, kDlpfCfg6) == 0;
+                if (!woken) active_reader.request_rewake();
             }
         } else if (completed) {
             const uint8_t *b = active_reader.buf();
@@ -254,7 +260,20 @@ int main(void) {
             const float raw_gy = (float)be16(&b[10]) / 131.0f * (3.14159265f / 180.0f);
             const float raw_gz = (float)be16(&b[12]) / 131.0f * (3.14159265f / 180.0f);
 
-            if (active_is_shoulder) {
+            if (active_reader.consume_needs_rewake()) {
+                // A NACK or timeout came before this read: the sensor may have reset into SLEEP with its DLPF back at
+                // 260 Hz. Wake it, set the DLPF again, and drop this read; if either write fails, try again after the
+                // next completed read.
+                const uint8_t addr = active_is_shoulder ? kShoulderImuAddr : kElbowImuAddr;
+                if (active_is_shoulder) {
+                    ++shoulder_asleep_rewakes;
+                } else {
+                    ++elbow_asleep_rewakes;
+                }
+                const bool woken = mpu6050_write_reg_blocking(addr, 0x6Bu, edgeneuro::mpu6050::kPwrMgmt1Awake) == 0 &&
+                                   mpu6050_write_reg_blocking(addr, kMpu6050ConfigReg, kDlpfCfg6) == 0;
+                if (!woken) active_reader.request_rewake();
+            } else if (active_is_shoulder) {
                 shoulder_raw_ax = raw_ax;
                 shoulder_raw_ay = raw_ay;
                 shoulder_raw_az = raw_az;
@@ -262,10 +281,6 @@ int main(void) {
                 shoulder_raw_gy = raw_gy;
                 shoulder_raw_gz = raw_gz;
                 ++shoulder_completions;
-                if (active_reader.consume_needs_rewake()) {
-                    ++shoulder_asleep_rewakes;
-                    mpu6050_write_reg_blocking(kShoulderImuAddr, 0x6Bu, 0x01u);
-                }
                 // Axis remap for the diagnostic filter only. On the upper arm, +X points toward the shoulder, so raw_ax
                 // is ~+1 g with the arm hanging and falls as the arm is raised forward (measured: +0.72..+0.83 hanging,
                 // -0.24..-0.30 raised); raw_ay barely changes in that motion and serves as the reference axis.
@@ -286,10 +301,6 @@ int main(void) {
                 elbow_raw_ay = raw_ay;
                 elbow_raw_az = raw_az;
                 ++elbow_completions;
-                if (active_reader.consume_needs_rewake()) {
-                    ++elbow_asleep_rewakes;
-                    mpu6050_write_reg_blocking(kElbowImuAddr, 0x6Bu, 0x01u);
-                }
             }
         }
         // Pass the turn when a read ended this pass: completed, or the reader that was busy is idle again (NACK or
