@@ -482,6 +482,13 @@ int main(void) {
                     usart2_send_uint(g_cal_applied);
                     usart2_send_string(" cal_rejected=");
                     usart2_send_uint(g_cal_rejected);
+                    // The EMG thresholds in use and the "R" lines received, so the PC can check its T and R commands.
+                    usart2_send_string(" thr_on=");
+                    usart2_send_uint((uint32_t)grip.threshold());
+                    usart2_send_string(" thr_rel=");
+                    usart2_send_uint((uint32_t)grip.release_threshold());
+                    usart2_send_string(" home_requests=");
+                    usart2_send_uint(g_home_requests);
 #if EDGENEURO_DRIVE_SERVOS
                     usart2_send_string(" cal_malformed=");
                     usart2_send_uint(g_cal_parser.rejected());

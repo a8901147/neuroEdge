@@ -140,7 +140,11 @@ def run_preview(line, saved, ticks=800, serial_factory=None, events=None, skip_e
         real_write = port.write
 
         def write(data):
-            events.append(("write", bytes(data)))
+            # commands are written one byte at a time (mearm_calibration_link.write_paced): one event per line
+            if events and events[-1][0] == "write" and not events[-1][1].endswith(b"\n"):
+                events[-1] = ("write", events[-1][1] + bytes(data))
+            else:
+                events.append(("write", bytes(data)))
             return real_write(data)
         port.write = write
         ports.append(port)
@@ -241,6 +245,7 @@ class CalibrationBoard(FakeSerial):
         self.confirms = confirms
         self.garble_first = garble_first      # this many messages arrive damaged (a lost byte), like the real overrun
         self.reads = 0
+        self.diag_extra = ""                  # appended to every diag line
 
     def write(self, data):
         self.written.append(bytes(data))
@@ -266,7 +271,7 @@ class CalibrationBoard(FakeSerial):
                     f"shoulder_asleep_rewakes=0 elbow_asleep_rewakes=0 shoulder_pwr_mgmt_1=1 elbow_pwr_mgmt_1=1 "
                     f"shoulder_power_resets=0 elbow_power_resets=0 uart_skipped_lines=0 uart_dropped_bytes=0 "
                     f"uart_rx_overruns=0 cal_applied={self.cal_applied} cal_rejected={self.cal_rejected} "
-                    f"cal_malformed={self.cal_malformed}\r\n").encode()
+                    f"cal_malformed={self.cal_malformed}{self.diag_extra}\r\n").encode()
         return out
 
 
@@ -289,6 +294,13 @@ class CalibrationToBoardTest(unittest.TestCase):
         _c, out = run_preview(None, fx.SAVED_9_13, ticks=30, serial_factory=lambda: board, cal_timeout=3.0)
         self.assertEqual(b"".join(board.written).count(link.encode(fx.SAVED_9_13)), 1)
         self.assertIn("rejected", out)
+
+    def test_an_R_the_board_never_counts_is_reported_instead_of_the_servos_walking_back(self):
+        board = CalibrationBoard(uart_line(fx.HANG, fx.STRAIGHT), confirms=True)
+        board.diag_extra = " home_requests=0"
+        _c, out = run_preview(None, fx.SAVED_9_13, ticks=30, serial_factory=lambda: board, cal_timeout=0.5)
+        self.assertIn("did not confirm R", out)
+        self.assertNotIn("servos walking back", out)
 
     def test_a_board_that_keeps_damaging_it_gives_up_after_a_few_tries(self):
         board = CalibrationBoard(uart_line(fx.HANG, fx.STRAIGHT), garble_first=99)
@@ -410,6 +422,89 @@ class EmgThresholdTest(unittest.TestCase):
         self.assertLess(cal_i, r_i)
 
 
+class CommandBoard:
+    """Takes T and R lines as the firmware does and reports them as its diag line would (thr_on=, thr_rel=,
+    home_requests=). lose_first: this many lines are lost on the way, as a receive overrun loses a byte of them."""
+
+    def __init__(self, lose_first=0, reports=True):
+        self.buf, self.lines = b"", []
+        self.on = self.rel = 2800
+        self.homes = 0
+        self.lose_first = lose_first
+        self.reports = reports
+
+    def write(self, b):
+        self.buf += bytes(b)
+        while b"\n" in self.buf:
+            line, self.buf = self.buf.split(b"\n", 1)
+            self.lines.append(line)
+            if self.lose_first > 0:
+                self.lose_first -= 1
+            elif line.startswith(b"T"):
+                values = [int(v) for v in line[1:].split(b",")]
+                self.on, self.rel = values[0], values[-1]
+            elif line == b"R":
+                self.homes += 1
+
+    @property
+    def last_diag_text(self):
+        if not self.reports:
+            return "diag cal_applied=0 cal_rejected=0"
+        return f"diag cal_applied=0 thr_on={self.on} thr_rel={self.rel} home_requests={self.homes}"
+
+
+class CommandConfirmTest(unittest.TestCase):
+    """The T and R commands are written one byte every 2 ms and checked against the board's diag line: a lost byte
+    used to drop a threshold line (the board stayed at 2800, above every grip) or shorten its release value, unnoticed."""
+
+    def setUp(self):
+        for patch in (mock.patch.object(rdl, "CAL_CONFIRM_TIMEOUT_S", 0.3), mock.patch.object(link, "CHUNK_PAUSE_S", 0.0),
+                      contextlib.redirect_stdout(io.StringIO())):
+            self.out = patch.__enter__()
+            self.addCleanup(patch.__exit__, None, None, None)
+
+    def test_the_threshold_is_confirmed_from_the_diag_line(self):
+        board = CommandBoard()
+        self.assertTrue(rdl.send_emg_threshold_confirmed(board, board, 1876, 1523))
+        self.assertEqual(board.lines, [b"T1876,1523"])
+
+    def test_a_threshold_line_lost_on_the_way_is_sent_again(self):
+        board = CommandBoard(lose_first=1)
+        self.assertTrue(rdl.send_emg_threshold_confirmed(board, board, 1876, 1523))
+        self.assertEqual(board.lines, [b"T1876,1523"] * 2)
+
+    def test_a_board_that_never_takes_it_is_reported_after_a_few_tries(self):
+        board = CommandBoard(lose_first=99)
+        self.assertFalse(rdl.send_emg_threshold_confirmed(board, board, 1876))
+        self.assertEqual(len(board.lines), rdl.CAL_SEND_ATTEMPTS)
+        self.assertIn("keeps the thresholds it had", self.out.getvalue())
+
+    def test_firmware_without_the_fields_gets_one_line_and_a_note(self):
+        board = CommandBoard(reports=False)
+        self.assertIsNone(rdl.send_emg_threshold_confirmed(board, board, 1876))
+        self.assertEqual(board.lines, [b"T1876"])
+        self.assertIn("could not be confirmed", self.out.getvalue())
+
+    def test_R_is_confirmed_from_the_home_count_and_sent_again_if_lost(self):
+        board = CommandBoard()
+        self.assertTrue(rdl.send_home(board, board))
+        board = CommandBoard(lose_first=1)
+        self.assertTrue(rdl.send_home(board, board))
+        self.assertEqual(board.lines, [b"R", b"R"])
+
+    def test_R_without_a_diag_line_is_sent_once_and_not_confirmed(self):
+        board = CommandBoard()
+        self.assertFalse(rdl.send_home(board, types.SimpleNamespace(last_diag_text=None)))
+        self.assertEqual(board.lines, [b"R"])
+        self.assertIn("No diag line", self.out.getvalue())
+
+    def test_R_on_firmware_without_the_count_is_sent_once_with_a_note(self):
+        board = CommandBoard(reports=False)
+        self.assertIsNone(rdl.send_home(board, board))
+        self.assertEqual(board.lines, [b"R"])
+        self.assertIn("does not count R lines", self.out.getvalue())
+
+
 class EmgReleaseThresholdTest(unittest.TestCase):
     """2026-10-04: two thresholds. The author found the grip let go too easily: in the 13:12 calibration the relaxed level
     was ~1170, the threshold 1876, and the clench's lowest 10% only ~1908 -- a gentler hold while the arm moves dips under
@@ -464,13 +559,14 @@ class EmgReleaseThresholdTest(unittest.TestCase):
             def write(self, b):
                 sent.append(b)
         with mock.patch.object(rdl, "capture_emg_window", lambda *a, **k: next(tails)), \
+                mock.patch.object(rdl, "CAL_CONFIRM_TIMEOUT_S", 0.01), mock.patch.object(link, "CHUNK_PAUSE_S", 0.0), \
                 contextlib.redirect_stdout(io.StringIO()):
             result = rdl.calibrate_emg_threshold(Port(), types.SimpleNamespace(snapshot_emg_raw=lambda: (1150, 1170)),
                                                  interactive=False)
         mean, std = rdl.emg_mean_std([s[2] for s in relaxed])
         self.assertEqual(int(result), int(round(mean + rdl.EMG_THRESHOLD_K * std)))
         self.assertEqual(result.release, rdl.emg_release_threshold(mean, int(result)))
-        self.assertEqual(sent, [f"T{int(result)},{result.release}\n".encode()])
+        self.assertEqual(b"".join(sent), f"T{int(result)},{result.release}\n".encode())
 
     # Relaxed level ~1180 +- 8 -> threshold ~1343. A weak clench whose window MAX clears it but whose midpoint (what
     # the board's 10 ms EMA sees) does not.
@@ -488,10 +584,11 @@ class EmgReleaseThresholdTest(unittest.TestCase):
         with mock.patch.object(rdl, "capture_emg_window", lambda *a, **k: next(tails)), \
                 mock.patch.object(rdl, "log_emg_calibration", lambda *a: logged.append(a[-1])), \
                 mock.patch("builtins.input", side_effect=answers), \
+                mock.patch.object(rdl, "CAL_CONFIRM_TIMEOUT_S", 0.01), mock.patch.object(link, "CHUNK_PAUSE_S", 0.0), \
                 contextlib.redirect_stdout(io.StringIO()):
             result = rdl.calibrate_emg_threshold(Port(), types.SimpleNamespace(snapshot_emg_raw=lambda: (1150, 1170)),
                                                  interactive=interactive)
-        return result, sent, logged
+        return result, [b"".join(sent)] if sent else [], logged
 
     def test_a_grip_the_board_could_not_detect_is_refused_and_nothing_is_sent(self):
         result, sent, _ = self.calibrate([self.RELAXED, self.WEAK], [], interactive=False)
