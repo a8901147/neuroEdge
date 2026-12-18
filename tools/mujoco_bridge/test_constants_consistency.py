@@ -134,8 +134,9 @@ class FirmwareAgreesWithPythonTest(unittest.TestCase):
         for ch, (ramp, field) in expected.items():
             with self.subTest(ch):
                 self.assertRegex(PHASE3, rf"TIM3->CCR{ch}\s*=\s*{ramp}\.step\(\s*static_cast<float>\(\s*cmd\.{field}\s*\)")
-        # R (2026-10-03): received over UART, handed to Homing, and the command the servos get passes through it
-        self.assertRegex(PHASE3, r"if \(b == \(uint8_t\)'R'\) \{\s*(//[^\n]*\n\s*)*g_home_requested = true;")
+        # R (2026-10-03): received over UART as a whole line (home_line.hpp), handed to Homing, and the command the
+        # servos get passes through it
+        self.assertRegex(PHASE3, r"if \(g_home_parser\.feed\(b\)\) \{\s*(//[^\n]*\n\s*)*g_home_requested = true;")
         self.assertRegex(PHASE3, r"homing\.request\(ramps\);")
         self.assertRegex(PHASE3, r"const auto cmd = homing\.apply\(")
         self.assertRegex(PHASE3, r"(\w+)\s*=\s*edgeneuro::mearm::joint_step\(\s*ramps\.shoulder,\s*ramps\.elbow,\s*"

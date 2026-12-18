@@ -41,8 +41,12 @@ def encode(saved):
     return ("C" + "".join(f"{v}," for v in ints) + str(sum(ints) % CHECKSUM_MODULUS) + "\n").encode("ascii")
 
 
-def send(ser, saved, sleep=time.sleep):
-    msg = encode(saved)
+def write_paced(ser, msg, sleep=time.sleep):
+    """Writes msg CHUNK_BYTES at a time with CHUNK_PAUSE_S after each chunk; every command to the board goes this way."""
     for i in range(0, len(msg), CHUNK_BYTES):
         ser.write(msg[i:i + CHUNK_BYTES])
         sleep(CHUNK_PAUSE_S)
+
+
+def send(ser, saved, sleep=time.sleep):
+    write_paced(ser, encode(saved), sleep)

@@ -3,7 +3,7 @@
 //
 // Commands (one byte at a time, parsed without blocking):
 //   T<on>[,<release>]\n  EMG grip/release thresholds (emg_threshold_link.hpp)
-//   R                    walk every servo back to the start pose
+//   R\n                  walk every servo back to the start pose (home_line.hpp: only as a whole line)
 //   C<20 values>,<sum>\n MeArm calibration (mearm_calibration_link.hpp)
 //   O<bits>\n            optional sensors, accepted only during the first ~300 ms after boot
 #pragma once
@@ -13,6 +13,7 @@
 
 #include "edgeneuro/control/emg_threshold_link.hpp"
 #include "edgeneuro/control/grip_state_machine.hpp"
+#include "edgeneuro/control/home_line.hpp"
 #include "edgeneuro/control/mearm_calibration_link.hpp"
 #include "edgeneuro/control/tx_ring.hpp"
 #include "stm32f4xx.h"
@@ -41,7 +42,9 @@ static void usart2_init(void) {
 // Set in main() right after the grip state machine is constructed; main() never returns, so the pointer stays valid.
 static edgeneuro::GripStateMachine<float> *g_grip_for_threshold_update = nullptr;
 static edgeneuro::emg_threshold_link::Parser g_threshold_parser;
-static volatile bool g_home_requested = false;   // set by an 'R' byte, consumed by the servo block
+static edgeneuro::home_line::Parser g_home_parser;
+static volatile bool g_home_requested = false;   // set by an "R" line, consumed by the servo block
+static uint32_t g_home_requests = 0u;            // "R" lines received since boot (diag home_requests=)
 // A complete, checksummed calibration raises g_cal_received; the servo block validates it before use.
 #if EDGENEURO_DRIVE_SERVOS
 static edgeneuro::mearm::calibration_link::Parser g_cal_parser;
@@ -50,18 +53,31 @@ static volatile bool g_cal_received = false;
 static uint32_t g_cal_applied = 0u;
 static uint32_t g_cal_rejected = 0u;      // complete messages whose calibration Path B refused
 
+static uint32_t g_rx_overruns = 0u;         // USART overruns (SR.ORE): each lost at least one received byte
+static bool g_rx_overrun_counted = false;   // the ORE still set was already counted
+
 // Reads at most one received byte and hands it to every command parser. Sends nothing: it is also called from inside
 // the blocking send's TXE wait, where a reply would interleave with the line being sent.
+// RM0368 19.3.3: ORE clears only when SR and then DR are read, and it can be set with RXNE clear and nothing in DR.
+// DR is still read only with RXNE set: a byte that arrived after the SR read would be read and dropped. ORE can then
+// stay set until the next byte, so each overrun is counted once.
 static void poll_threshold_update(void) {
-    if (USART2->SR & USART_SR_RXNE) {
-        const uint8_t b = (uint8_t)USART2->DR;
+    const uint32_t sr = USART2->SR;
+    if ((sr & USART_SR_ORE) && !g_rx_overrun_counted) {
+        ++g_rx_overruns;
+        g_rx_overrun_counted = true;
+    }
+    if (sr & USART_SR_RXNE) {
+        const uint8_t b = (uint8_t)USART2->DR;   // after the SR read above, this also clears ORE
+        g_rx_overrun_counted = false;
 #if EDGENEURO_DRIVE_SERVOS
         if (g_cal_parser.feed(b)) {
             g_cal_received = true;
         }
 #endif
-        if (b == (uint8_t)'R') {
+        if (g_home_parser.feed(b)) {
             g_home_requested = true;
+            ++g_home_requests;
         }
         if (g_threshold_parser.feed(b) && g_grip_for_threshold_update != nullptr) {
             g_grip_for_threshold_update->set_thresholds((float)g_threshold_parser.on(),
@@ -76,23 +92,20 @@ static void poll_threshold_update(void) {
 // not fit is skipped whole (uart_line_fits), never sent half.
 static edgeneuro::TxRing<2048> g_tx;
 static bool g_tx_queued = false;          // false until the main loop starts
-// Upper bounds per queued line (measured 2026-10-03: tick line ~346 bytes, diag line ~480). A tick or EDGE line is
-// queued only if a diag line still fits after it.
+// Upper bounds per queued line (measured 2026-10-03: tick line ~346 bytes, diag line ~480). The diag line has grown
+// since: about 560 bytes at boot, and up to about 700 once every cumulative counter has 10 digits. A tick or EDGE line
+// is queued only if a diag line still fits after it.
 static constexpr std::size_t kTickLineMax = 512u;
-static constexpr std::size_t kDiagLineMax = 640u;
+static constexpr std::size_t kDiagLineMax = 768u;
 static constexpr std::size_t kEdgeLineMax = 32u;
 // A tick line is also skipped while more than this is queued: 115 bytes is 10 ms of output at 115200 baud (8N1, 11.5
 // bytes per ms), one servo period, so a tick line starts going out at most ~10 ms after it is queued. Free space alone
-// would let it wait behind up to 896 bytes (2048 - 512 - 640, ~78 ms), and the queue would stay near that limit: the
+// would let it wait behind up to 768 bytes (2048 - 512 - 768, ~67 ms), and the queue would stay near that limit: the
 // loop offers a tick line every 10 ms, more bytes than the UART can send.
 static constexpr std::size_t kTickQueuedAheadMax = 115u;
-static uint32_t g_rx_overruns = 0u;       // USART SR.ORE seen: a received byte was lost before it was read
 
 static void usart2_pump(void) {
     const uint32_t sr = USART2->SR;
-    if (sr & USART_SR_ORE) {
-        ++g_rx_overruns;                  // cleared by the DR read in poll_threshold_update() (SR then DR)
-    }
     poll_threshold_update();
     uint8_t b = 0u;
     if ((sr & USART_SR_TXE) && g_tx.pop(b)) {
@@ -194,7 +207,13 @@ static void read_optional_sensors_config(void) {
 // Fixed-point decimal printing (no printf float support in this freestanding build), 6 decimals to match the CSV
 // replay's output so tools/mujoco_bridge/run_demo.py's LINE_RE parses both. The scaled value fits in uint32_t for
 // |value| < 4294; everything printed here (angles, g, gyro at most 4.4 rad/s) stays below 5.
+// NaN prints "nan", and infinity or a value too large for the uint32 conversion prints "inf": the PC's number
+// patterns then refuse the line instead of reading a wrong value.
 static void usart2_send_float(float value, uint32_t decimals = 6u) {
+    if (value != value) {
+        usart2_send_string("nan");
+        return;
+    }
     if (value < 0.0f) {
         usart2_send_byte('-');
         value = -value;
@@ -202,6 +221,10 @@ static void usart2_send_float(float value, uint32_t decimals = 6u) {
     uint32_t scale = 1u;
     for (uint32_t i = 0; i < decimals; ++i) {
         scale *= 10u;
+    }
+    if (value * (float)scale >= 4294967040.0f) {   // the largest float below 2^32
+        usart2_send_string("inf");
+        return;
     }
     const uint32_t scaled = (uint32_t)(value * (float)scale + 0.5f);
     usart2_send_uint(scaled / scale);
