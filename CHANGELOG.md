@@ -84,6 +84,12 @@ versions follow [Semantic Versioning](https://semver.org/). What was verified on
   send.
 - The firmware refuses EMG threshold lines that would grip at rest, never grip or never release (a 0 or above-ADC
   threshold, a 0 release, or a release above the grip threshold); the thresholds in use stay.
+- Once its START is out, a blocking I2C write in the firmware ends with STOP on any failure; before, a NACK on a data
+  byte used up the whole guard, and a timeout left the transfer open. A START now waits until the previous STOP is
+  done (RM0368 forbids writing `CR1` while one is pending); a request that stays pending, or a START that never goes
+  out, resets the peripheral instead of staying set. The bus recovery skips waking the sensors unless both SDA and
+  SCL are released, also after its STOP, since those writes could only fail. A read timeout no longer requests a
+  STOP just before the recovery, which sends its own on the pins.
 - After the once-a-second power-register read, the I2C turn passed twice (back to the same sensor), so that sensor
   read twice in a row.
 - Descriptions that no longer matched the code:
