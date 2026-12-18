@@ -76,7 +76,7 @@ class FakeLatest:
         return (1.999939, 0.0, 0.0) if self.frozen_forearm else self._jitter((0.0, 0.0, 1.0))
 
     def snapshot(self):
-        return self.grip, 0.0, 0.0, self.elbow
+        return self.grip, self.elbow
 
     stale = False
     port_error = None

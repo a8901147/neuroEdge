@@ -200,7 +200,7 @@ class RatesStatedInTheDocsTest(unittest.TestCase):
 class DesignStatedInTheDocsTest(unittest.TestCase):
     def test_the_servos_are_driven_from_the_accelerometer_vectors_only(self):
         # docs: "Only the IMUs' accelerometers (gravity direction) are used for control; the gyroscopes are read, but no
-        # control uses them" and the complementary filter is diagnostic only
+        # control uses them"
         block = phase3_servo_block()
         for unused in ("raw_gx", "raw_gy", "raw_gz", "shoulder_filter", "ComplementaryFilter"):
             with self.subTest(unused):

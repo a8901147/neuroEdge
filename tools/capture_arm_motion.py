@@ -153,7 +153,7 @@ def _vectors(samples, sensor):
 def speeds(samples, sensor, cutoff_hz=SPEED_CUTOFF_HZ):
     """An estimate of the speed the 1-euro filter sees: |d(raw accel vector)/dt| low-passed at cutoff_hz, in g/s -- the
     RAW vector, not normalised, as in Vec3OneEuro. Not the same number: this differentiates consecutive samples as the
-    PC receives them (~34 lines/s), while Vec3OneEuro, run at 100 Hz on the chip, differentiates each reading against
+    PC receives them (38-49 lines/s), while Vec3OneEuro, run at 100 Hz on the chip, differentiates each reading against
     its own previous output. With |a| ~ 1 g (a still or slowly moving arm) it is about the arm's rotation rate in
     rad/s."""
     vs = _vectors(samples, sensor)

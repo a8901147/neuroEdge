@@ -61,6 +61,15 @@ versions follow [Semantic Versioning](https://semver.org/). What was verified on
   recordings (physical arm, MuJoCo humanoid, EMG envelope) are under one heading, and the system diagram opens
   "What it does". The latency table states that the LDA's weights are placeholders, so it measures computation time
   only.
+- The tick line no longer carries `shoulder_pitch`, `shoulder_roll` or the upper-arm gyro (`shoulder_raw_g{x,y,z}`),
+  which nothing used for control. The servo build adds what the servos get: `p=` (the four pulse widths in TIM3, µs),
+  `hold=` (1 while a failed IMU holds them) and, with a valid calibration, the Path B `tilt=` and `az=`. A servo-build
+  line is about 270 bytes (at most 282) instead of about 346, so about 38 lines/s get through at 115200 baud instead
+  of 31, and 49 from a build without servos, whose lines are about 219 bytes.
+  `check_hardware_ready.py --live-check` looks for a frozen reading in each IMU's raw accelerometer vector instead of
+  in `shoulder_pitch/roll`, refuses a number broken mid-line as `run_demo_live.py` does, and says when the flashed
+  firmware still sends the old line; `run_demo_live.py` no longer parses or prints the removed fields, and its exit
+  summary gives the elbow range only.
 
 ### Fixed
 - `firmware/README.md` and PRD R3 no longer say the main loop never blocks: after a read stuck for more than 50 ms,

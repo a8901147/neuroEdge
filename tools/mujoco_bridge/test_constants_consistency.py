@@ -217,5 +217,15 @@ class Mpu6050PowerCheckWiringTest(unittest.TestCase):
         for field in ("shoulder_pwr_mgmt_1=", "elbow_pwr_mgmt_1=", "shoulder_power_resets=", "elbow_power_resets="):
             self.assertIn(field, PHASE3)
 
+
+class HardwareCheckParsesLikeTheLiveToolTest(unittest.TestCase):
+    """check_hardware_ready.py --live-check refuses the same broken numbers run_demo_live.py refuses."""
+
+    def test_the_number_patterns_match(self):
+        sys.path.insert(0, str(ROOT / "tools"))
+        import check_hardware_ready as chr_
+        self.assertEqual(chr_.NUM, rdl.NUM)
+
+
 if __name__ == "__main__":
     unittest.main()

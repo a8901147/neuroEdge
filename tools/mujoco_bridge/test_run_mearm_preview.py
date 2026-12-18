@@ -37,11 +37,10 @@ import test_mearm_direction as fx  # noqa: E402  (embedded 9/13 vectors)
 
 def uart_line(shoulder_raw, elbow, grip=0.0, gripping=0):
     ax, ay, az = shoulder_raw
-    return (f"tick=1 grip={grip:.3f} gripping={gripping} shoulder_pitch=0.000 shoulder_roll=0.000 "
+    return (f"tick=1 grip={grip:.3f} gripping={gripping} "
             f"elbow={elbow:.4f} shoulder_raw_ax={ax:+.4f} shoulder_raw_ay={ay:+.4f} "
-            f"shoulder_raw_az={az:+.4f} shoulder_raw_gx=+0.000 shoulder_raw_gy=+0.000 "
-            f"shoulder_raw_gz=+0.000 elbow_raw_ax=+0.000 elbow_raw_ay=+0.000 "
-            f"elbow_raw_az=+1.000\r\n").encode()
+            f"shoulder_raw_az={az:+.4f} elbow_raw_ax=+0.000 elbow_raw_ay=+0.000 "
+            f"elbow_raw_az=+1.000 p=1500,1500,1500,1500 hold=0 tilt=0.0000 az=0.0000\r\n").encode()
 
 
 _NOISE = __import__("random").Random(7)
@@ -60,11 +59,10 @@ def with_noise(line):
 
 
 def with_unused_fields_changed(line):
-    """The same accelerometer vectors, but the firmware's complementary-filter angles and the upper-arm gyro set to large
-    values. The docs say neither drives any model; only the raw accelerometer vectors, the elbow bend and the grip do."""
-    return (line.replace(b"shoulder_pitch=0.000 shoulder_roll=0.000", b"shoulder_pitch=1.400 shoulder_roll=-1.100")
-                .replace(b"shoulder_raw_gx=+0.000 shoulder_raw_gy=+0.000 shoulder_raw_gz=+0.000",
-                         b"shoulder_raw_gx=+3.000 shoulder_raw_gy=-2.500 shoulder_raw_gz=+4.000"))
+    """The same accelerometer vectors, but the board's servo fields (pulse widths, hold flag, Path B angles) set to other
+    values. The PC does not use them; only the raw accelerometer vectors, the elbow bend and the grip drive the models."""
+    return line.replace(b"p=1500,1500,1500,1500 hold=0 tilt=0.0000 az=0.0000",
+                        b"p=2400,600,2100,1000 hold=1 tilt=2.5000 az=-1.2000")
 
 
 class FakeSerial:
@@ -193,10 +191,10 @@ class _TinyAlternatingNoise:
 
 
 class OnlyTheAccelerometerVectorsDriveTheModelTest(unittest.TestCase):
-    """Design claim (README, PRD 5): the models follow the raw gravity vectors; the gyroscopes and the firmware's
-    complementary-filter roll/pitch are diagnostic only."""
+    """Design claim (firmware/README.md): the models follow the raw gravity vectors; the board's servo fields (p=, hold=,
+    tilt=, az=) are not used by the PC."""
 
-    def test_gyro_and_complementary_filter_fields_do_not_move_the_mearm_model(self):
+    def test_the_boards_servo_fields_do_not_move_the_mearm_model(self):
         for raw in (fx.LEFT, fx.FORWARD):
             line = uart_line(raw, fx.STRAIGHT)
             changed = with_unused_fields_changed(line)

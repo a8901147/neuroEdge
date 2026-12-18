@@ -27,10 +27,10 @@ import run_demo_live as rdl  # noqa: E402
 # A realistic well-formed line, same field set/order phase3_control_loop_main.cpp
 # actually sends (see run_demo_live.py's LINE_RE/SHOULDER_RAW_RE/ELBOW_RAW_RE).
 FULL_LINE = (
-    "tick=12345 grip=0.500 gripping=1 shoulder_pitch=0.123 shoulder_roll=-0.045 "
-    "elbow=0.678 shoulder_raw_ax=+0.020 shoulder_raw_ay=+0.050 shoulder_raw_az=+0.980 "
-    "shoulder_raw_gx=+0.001 shoulder_raw_gy=-0.002 shoulder_raw_gz=+0.000 "
-    "elbow_raw_ax=-0.010 elbow_raw_ay=+0.030 elbow_raw_az=+0.990"
+    "tick=12345 grip=0.500 gripping=1 elbow=0.678 emg_min=1200 emg_max=1300 "
+    "elbow_raw_ax=-0.010 elbow_raw_ay=+0.030 elbow_raw_az=+0.990 "
+    "shoulder_raw_ax=+0.020 shoulder_raw_ay=+0.050 shoulder_raw_az=+0.980 "
+    "p=1500,1650,1400,1300 hold=0 tilt=0.1234 az=-0.5678"
 )
 
 DIAG_LINE = (
@@ -137,12 +137,10 @@ class LineRegexRobustnessTest(unittest.TestCase):
         self.assertEqual(match.group("elbow"), "0.68")
 
     def test_line_missing_trailing_fields_still_matches_leading_ones(self):
-        # LINE_RE only anchors the leading fields (tick/grip/gripping/
-        # shoulder_pitch/shoulder_roll/elbow) -- by design (this file's own
-        # LINE_RE comment: shared with the CSV-replay binary's shorter
-        # output). SHOULDER_RAW_RE/ELBOW_RAW_RE must NOT match if their
-        # fields were never sent.
-        leading_only = FULL_LINE.split(" shoulder_raw_ax=")[0]
+        # LINE_RE only anchors the leading fields (tick/grip/gripping/elbow).
+        # SHOULDER_RAW_RE/ELBOW_RAW_RE must NOT match if their fields were
+        # never sent.
+        leading_only = FULL_LINE.split(" emg_min=")[0]
         self.assertIsNotNone(rdl.LINE_RE.search(leading_only))
         self.assertIsNone(rdl.SHOULDER_RAW_RE.search(leading_only))
         self.assertIsNone(rdl.ELBOW_RAW_RE.search(leading_only))
@@ -180,9 +178,9 @@ class GrippingFieldTest(unittest.TestCase):
     def test_latest_sample_round_trips_gripping(self):
         latest = rdl.LatestSample()
         self.assertFalse(latest.snapshot_gripping())  # default before any update()
-        latest.update(0.5, True, 0.1, 0.2, 0.3)
+        latest.update(0.5, True, 0.3)
         self.assertTrue(latest.snapshot_gripping())
-        latest.update(0.5, False, 0.1, 0.2, 0.3)
+        latest.update(0.5, False, 0.3)
         self.assertFalse(latest.snapshot_gripping())
 
 
@@ -226,9 +224,8 @@ class OneLineOneFrameTest(unittest.TestCase):
 
     @staticmethod
     def line(upper_x, fore_x, elbow):
-        return (f"tick=1 grip=0.000 gripping=0 shoulder_pitch=0.000 shoulder_roll=0.000 elbow={elbow:.4f} "
+        return (f"tick=1 grip=0.000 gripping=0 elbow={elbow:.4f} "
                 f"shoulder_raw_ax={upper_x:+.4f} shoulder_raw_ay=+0.0000 shoulder_raw_az=+0.0000 "
-                f"shoulder_raw_gx=+0.000 shoulder_raw_gy=+0.000 shoulder_raw_gz=+0.000 "
                 f"elbow_raw_ax={fore_x:+.4f} elbow_raw_ay=+0.0000 elbow_raw_az=+0.0000\r\n").encode()
 
     def test_a_frame_never_mixes_two_lines(self):
@@ -296,7 +293,7 @@ class QuietLinkDuringCalibrationTest(unittest.TestCase):
     """A link that goes quiet keeps returning its last sample, which looks valid: a calibration must not record it."""
 
     def test_each_emg_line_is_recorded_once(self):
-        # three polls per line, as the 100 Hz loop sees a ~34 lines/s stream
+        # three polls per line, about what the 100 Hz loop sees of the servo build's 38 lines/s
         lines = [{"n": n, "emg_min": 1000 + n, "emg_max": 1100 + n} for n in range(40) for _ in range(3)]
         with contextlib.redirect_stdout(io.StringIO()):
             tail = rdl.capture_emg_window(QuietLink(lines), seconds=0.6, tail_seconds=10.0, label="relaxed")
@@ -343,7 +340,7 @@ class QuietLinkDuringCalibrationTest(unittest.TestCase):
                 return (0.0, 0.0, 1.0)
 
             def snapshot(self):
-                return (0.0, 0.0, 0.0, 0.5)
+                return (0.0, 0.5)
         arm = Arm()
         started = rdl.time.monotonic()
 
@@ -368,7 +365,7 @@ class QuietLinkDuringCalibrationTest(unittest.TestCase):
         arm = types.SimpleNamespace(status=lambda: (False, "device disconnected"), last_update_monotonic=0.0,
                                     snapshot_shoulder_raw=lambda: (1.0, 0.0, 0.0),
                                     snapshot_elbow_raw=lambda: (0.0, 0.0, 1.0),
-                                    snapshot=lambda: (0.0, 0.0, 0.0, 0.5))
+                                    snapshot=lambda: (0.0, 0.5))
         with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as cm:
             rdl.capture_window(arm, seconds=0.3, tail_seconds=0.2)
         self.assertIn("serial port failed", str(cm.exception.code))
@@ -395,7 +392,7 @@ class QuietLinkDuringCalibrationTest(unittest.TestCase):
                 return False, None
 
             def snapshot(self):
-                return (0.0, 0.0, 0.0, 0.5)
+                return (0.0, 0.5)
         with contextlib.redirect_stdout(io.StringIO()):
             raw_avg, _elbow = rdl.capture_window(Arm(), seconds=0.3, tail_seconds=10.0)
         self.assertAlmostEqual(raw_avg[0], 0.5, delta=0.1)

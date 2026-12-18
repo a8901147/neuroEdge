@@ -31,8 +31,8 @@ whether the bus was already stuck BUSY before the scan even started.
 the scanner) and checks the actual thing the MuJoCo bridge depends on:
 both MPU6050 wake-up writes succeeding (g_wake_result_shoulder/elbow via
 `mdw`), and a few live seconds of real UART output actually containing
-non-default, changing shoulder_pitch/shoulder_roll values, with reads
-completing on both IMUs -- not just "the address ACKed" (--i2c-scan) or
+changing raw accelerometer readings from both IMUs, with reads
+completing on both -- not just "the address ACKed" (--i2c-scan) or
 "the port opens" (the basic checks), which both passed multiple times
 during phase3_control_loop's bring-up while the arm was still completely
 frozen in the MuJoCo viewer, either because the I2C bus was stuck in a
@@ -67,15 +67,24 @@ LIVE_TARGET = "phase3_control_loop"
 APP_FLASH_ADDRESS = 0x08004000
 ROM_BOOTLOADER_BASE = 0x1FFF0000
 
-# Same pattern tools/mujoco_bridge/run_demo_live.py parses -- kept in sync
-# by hand since one lives in Python tooling and the other's authoritative
-# copy is the firmware's own usart2 print statements; a format drift here
-# would show up as "0 valid lines" below, not a silent false-pass.
+# One number as the firmware prints it, then a space or the end of the line: the same pattern as NUM in
+# tools/mujoco_bridge/run_demo_live.py (test_constants_consistency.py checks they match), so a line broken mid-number
+# (0.0000.0) is refused here as it is there.
+NUM = r"[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?(?=\s|$)"
+
+# The fields run_demo_live.py parses from the tick line, kept in sync by hand: the firmware's own usart2 print
+# statements are the authoritative copy. A format drift shows up as "0 valid lines" below, not a silent false-pass.
 LIVE_LINE_RE = re.compile(
-    r"tick=(?P<tick>\d+) grip=(?P<grip>[-\d.eE+]+) gripping=(?P<gripping>\d) "
-    r"shoulder_pitch=(?P<shoulder_pitch>[-\d.eE+]+) shoulder_roll=(?P<shoulder_roll>[-\d.eE+]+) "
-    r"elbow=(?P<elbow>[-\d.eE+]+)"
+    rf"tick=(?P<tick>\d+) grip=(?P<grip>{NUM}) gripping=(?P<gripping>\d) "
+    rf"elbow=(?P<elbow>{NUM}) .*?"
+    rf"elbow_raw_ax=(?P<elbow_raw_ax>{NUM}) elbow_raw_ay=(?P<elbow_raw_ay>{NUM}) "
+    rf"elbow_raw_az=(?P<elbow_raw_az>{NUM}) "
+    rf"shoulder_raw_ax=(?P<shoulder_raw_ax>{NUM}) shoulder_raw_ay=(?P<shoulder_raw_ay>{NUM}) "
+    rf"shoulder_raw_az=(?P<shoulder_raw_az>{NUM})"
 )
+
+# The tick line of firmware older than this tool: it still has shoulder_pitch= between gripping= and elbow=.
+OLD_TICK_RE = re.compile(r"tick=\d+ .*\bshoulder_pitch=")
 
 # `elbow` above is not a per-IMU reading: it is the angle (radians) between
 # the two IMUs' gravity vectors, computed from both, and 0.0 while either
@@ -431,7 +440,7 @@ def run_sensor_check(read_line, clock, seconds=3.0, max_seconds=8.0):
                          f" -- the data is still correct, but the contact is unstable; secure this sensor's wiring")
         slow = [w for w in rep.warnings if w.kind == "slow_data"]
         if slow:
-            lines.append(f"[NOTE] slow data rate ({slow[0].detail}; normally about 30/s) -- fine for the demo, motion is "
+            lines.append(f"[NOTE] slow data rate ({slow[0].detail}; normally 38-49/s) -- fine for the demo, motion is "
                          f"just slightly less smooth")
         return True, lines
     # only what CAUSED the failure (the data cannot be trusted), not the incidental notes
@@ -556,6 +565,7 @@ def run_live_check(port: str, build_dir: Path = BUILD_DIR) -> bool:
 
     samples = []
     diag_samples = []
+    old_tick_lines = 0
     try:
         print(f"capturing ~3s of live UART data on {port} @ 115200 baud...")
         buf = b""
@@ -569,6 +579,8 @@ def run_live_check(port: str, build_dir: Path = BUILD_DIR) -> bool:
                 raw, buf = buf.split(b"\r\n", 1)
                 line = raw.decode("utf-8", errors="ignore")
                 match = LIVE_LINE_RE.search(line)
+                if not match and OLD_TICK_RE.search(line):
+                    old_tick_lines += 1
                 if match:
                     samples.append({k: float(v) if k != "tick" and k != "gripping" else int(v)
                                      for k, v in match.groupdict().items()})
@@ -589,6 +601,9 @@ def run_live_check(port: str, build_dir: Path = BUILD_DIR) -> bool:
             "format drifted from LIVE_LINE_RE above. Try `python3 -m serial.tools.miniterm "
             f"{port} 115200` to see the raw output directly."
         )
+        if old_tick_lines:
+            print(f"[HINT] {old_tick_lines} lines are the tick line of firmware older than this tool (they have "
+                  f"shoulder_pitch=): rebuild {build_dir} from this checkout (cmake --build {build_dir}) and re-run.")
         return False
     print(f"[OK  ] {len(samples)} lines parsed")
 
@@ -623,23 +638,20 @@ def run_live_check(port: str, build_dir: Path = BUILD_DIR) -> bool:
             "directly (no SWD at all) to isolate this run's actual cause fresh."
         )
 
-    # shoulder_pitch/shoulder_roll are raw ComplementaryFilter output from the
-    # shoulder IMU alone (unlike `elbow`, see DIAG_LINE_RE's comment above), so a
-    # stuck/never-initialized filter reading exactly 0.0 with zero variance
-    # forever is still a meaningful, real signal here -- that was the exact
-    # symptom that cost the most debugging time during phase3_control_loop's
-    # bring-up (data WAS flowing at 100Hz, tick WAS advancing, but
-    # shoulder_pitch/roll were frozen at precisely 0.000000, meaning the I2C
-    # reads behind them were silently never completing even once since boot).
+    # Each IMU's raw accelerometer vector must change during the capture: a
+    # live sensor's readings change from line to line (sensor_health.py's
+    # FROZEN_RUN treats 30 identical ones in a row as frozen), while a sensor
+    # whose reads never complete leaves the firmware's 0.0 in place with the
+    # tick counter still advancing.
     data_ok = True
-    for field in ("shoulder_pitch", "shoulder_roll"):
-        values = [s[field] for s in samples]
-        spread = max(values) - min(values)
+    for name, prefix in (("shoulder IMU (0x68)", "shoulder_raw_"), ("elbow IMU (0x69)", "elbow_raw_")):
+        vectors = [tuple(s[prefix + axis] for axis in ("ax", "ay", "az")) for s in samples]
+        spread = max(max(v[i] for v in vectors) - min(v[i] for v in vectors) for i in range(3))
         stuck = spread < 1e-6
         if stuck:
             data_ok = False
-        print(f"[{'FAIL' if stuck else 'OK  '}] {field}: "
-              f"{'frozen at ' + str(values[0]) if stuck else f'varying (spread={spread:.4f})'}")
+        print(f"[{'FAIL' if stuck else 'OK  '}] {name} raw accel: "
+              f"{'frozen at ' + str(vectors[0]) if stuck else f'varying (spread={spread:.4f} g)'}")
 
     # Per-IMU health via the diag line's completions/nacks/timeouts, not
     # `elbow`'s spread: `elbow` combines both IMUs (see DIAG_LINE_RE's
@@ -672,7 +684,7 @@ def run_live_check(port: str, build_dir: Path = BUILD_DIR) -> bool:
 
     if not data_ok:
         print(
-            "\nA frozen shoulder_pitch/roll field, or an IMU showing 0 completions above, "
+            "\nAn IMU with a frozen raw accel vector or 0 completions above "
             "means that IMU's reads have never completed successfully since boot, even "
             "though the port is open and other fields are updating -- re-check that "
             "specific sensor's wiring, not the STM32 side, which the "

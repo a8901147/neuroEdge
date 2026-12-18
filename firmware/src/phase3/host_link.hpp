@@ -92,9 +92,9 @@ static void poll_threshold_update(void) {
 // not fit is skipped whole (uart_line_fits), never sent half.
 static edgeneuro::TxRing<2048> g_tx;
 static bool g_tx_queued = false;          // false until the main loop starts
-// Upper bounds per queued line (measured 2026-10-03: tick line ~346 bytes, diag line ~480). The diag line has grown
-// since: about 560 bytes at boot, and up to about 700 once every cumulative counter has 10 digits. A tick or EDGE line
-// is queued only if a diag line still fits after it.
+// Upper bounds per queued line (the tick line is at most 282 bytes; the diag line is about 560 bytes at boot and up
+// to about 700 once every cumulative counter has 10 digits). A tick or EDGE line is queued only if a diag line still
+// fits after it.
 static constexpr std::size_t kTickLineMax = 512u;
 static constexpr std::size_t kDiagLineMax = 768u;
 static constexpr std::size_t kEdgeLineMax = 32u;
@@ -204,9 +204,9 @@ static void read_optional_sensors_config(void) {
     }
 }
 
-// Fixed-point decimal printing (no printf float support in this freestanding build), 6 decimals to match the CSV
-// replay's output so tools/mujoco_bridge/run_demo.py's LINE_RE parses both. The scaled value fits in uint32_t for
-// |value| < 4294; everything printed here (angles, g, gyro at most 4.4 rad/s) stays below 5.
+// Fixed-point decimal printing (no printf float support in this freestanding build), 6 decimals by default: finer
+// than one accelerometer LSB (1/16384 g), so the PC's frozen-reading check sees every change. The scaled value fits in
+// uint32_t for |value| < 4294; everything printed here (angles, g) stays below 5.
 // NaN prints "nan", and infinity or a value too large for the uint32 conversion prints "inf": the PC's number
 // patterns then refuse the line instead of reading a wrong value.
 static void usart2_send_float(float value, uint32_t decimals = 6u) {
