@@ -123,8 +123,8 @@ and the PC's commands, `emg_adc.hpp`, `mpu6050_i2c.hpp`, `servo_pwm.hpp`, `board
   `SlewRateLimiter`.
 - *Servos* (servo build only), computed every 10 ticks (100 Hz); TIM3's output-compare preload applies each new pulse
   width at the next 20 ms PWM update, so a servo sees a new command at 50 Hz. Steps: 1€ filter on both raw
-  accelerometer vectors → Path B decode → height/reach mapping inside the measured envelope → base hysteresis and slow
-  follow while raising → start-up ramps (`include/edgeneuro/control/`). On an IMU fault nothing is written, so every
+  accelerometer vectors → Path B decode → height/reach mapping inside the measured envelope → base hysteresis and rate
+  limit (slow while raising) → start-up ramps (`include/edgeneuro/control/`). On an IMU fault nothing is written, so every
   servo stops where it is; only homing (`R`) still moves.
 - *UART.* Output is queued (`TxRing<2048>`) and sent one byte whenever the transmitter is free. A line that doesn't fit
   is skipped whole and counted, never sent half.

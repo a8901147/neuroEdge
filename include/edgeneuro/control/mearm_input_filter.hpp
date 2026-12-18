@@ -73,7 +73,8 @@ private:
 // above all just after leaving the hanging pose, where the arm's azimuth is very sensitive to a small sideways offset --
 // the base target jumped by up to ~1000 us. An accelerometer cannot tell an intended turn from the twist that comes with
 // raising the arm, so this trades one error for another: during a raise the base lags; once the arm stops (or moves
-// mainly sideways) it follows at once, so it always ends where it would have.
+// mainly sideways) it follows at kBaseFollowUsPerS, so it still ends where it would have (on the recording within 0.3 s
+// of the arm stopping) without jumping there: passed straight through, the target moved up to 365 us in one 10 ms step.
 // Slow while, over the last kRaiseRateWindowS, the arm moved more than sensor noise AND either
 //   * more up/down (change of tilt from HANG) than sideways -- decided by the DIRECTION of the motion, not its speed, so
 //     a slow raise still counts (the author's point), or
@@ -85,6 +86,7 @@ private:
 constexpr float kRaiseRateWindowS = 0.2f;
 constexpr float kRaiseNoiseDegPerS = 3.0f;   // above the still arm's 1.7 deg/s; a raise to horizontal in ~30 s still counts
 constexpr float kRaiseFollowUsPerS = 150.0f; // simulated on the recording: raise forward 587 -> ~160 us of base swing
+constexpr float kBaseFollowUsPerS = 2000.0f; // simulated on the recording: a sideways swing lags by 3 us on average
 constexpr float kNearHangDeg = 40.0f;
 
 class BaseRaiseFollow {
@@ -95,6 +97,7 @@ public:
         if (cal == nullptr || !cal->decode(upper, tilt, az)) {   // no usable reading: nothing to judge, pass it on
             count_ = 0;   // the readings before it say nothing about the motion after it
             out_ = static_cast<float>(target);
+            started_ = true;
             return target;
         }
         pathb::Vec3 u{};
@@ -123,10 +126,11 @@ public:
         head_ = (head_ + 1u) % kHistory;
         if (count_ < kHistory) ++count_;
 
-        if (!raising) {                     // (always so for the first reading: no history yet)
+        if (!started_) {                    // the first reading: nothing to move from
             out_ = static_cast<float>(target);
+            started_ = true;
         } else {
-            const float step = kRaiseFollowUsPerS * dt_s;
+            const float step = (raising ? kRaiseFollowUsPerS : kBaseFollowUsPerS) * dt_s;
             const float d = static_cast<float>(target) - out_;
             out_ += d > step ? step : (d < -step ? -step : d);
         }
@@ -144,6 +148,7 @@ private:
     unsigned head_ = 0u;
     unsigned count_ = 0u;
     float out_ = 0.0f;
+    bool started_ = false;
 };
 
 }  // namespace edgeneuro::mearm
