@@ -113,6 +113,9 @@ versions follow [Semantic Versioning](https://semver.org/). What was verified on
     (`data/shoulder_calibration_golden_2026-09-13.json` is committed), that its synthetic FORWARD and LEFT_TWIST are
     ~55° apart (they are 39° apart), and that it exercises what actually runs live (it calls the real functions but
     copies the loop that wires them). It also listed the EMA smoothing after the decode; it runs before.
+- `check_hardware_ready.py --live-check` flashed `firmware/build`, which does not drive the servos, so after the check
+  the arm stayed still. It now names the build it flashed and says when that build does not drive the servos, and
+  `--build-dir firmware/build-servos` flashes the servo build.
 
 ## [1.4.1] — 2026-10-10
 

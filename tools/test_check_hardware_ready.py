@@ -2,6 +2,7 @@
 'All checks passed' with only 0x69 answering), and --sensors must judge live data with sensor_health."""
 import random
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -246,6 +247,19 @@ class PortInUseTest(unittest.TestCase):
             ok = chr_.check_sensors("/dev/fake")
         self.assertFalse(ok)
         self.assertIn("another program", out.getvalue())
+
+
+class ServoBuildTest(unittest.TestCase):
+    """--live-check says whether the build it flashed drives the servos, read from that build's CMake cache."""
+
+    def test_the_servo_option_is_read_from_the_cmake_cache(self):
+        with tempfile.TemporaryDirectory() as d:
+            build = Path(d)
+            self.assertIsNone(chr_.servos_enabled(build))  # not configured yet
+            for value, on in (("ON", True), ("OFF", False)):
+                (build / "CMakeCache.txt").write_text(f"CMAKE_BUILD_TYPE:STRING=\nEDGENEURO_DRIVE_SERVOS:BOOL={value}\n")
+                self.assertEqual(chr_.servos_enabled(build), on, value)
+
 
 if __name__ == "__main__":
     unittest.main()
