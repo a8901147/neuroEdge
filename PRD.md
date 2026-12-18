@@ -119,7 +119,8 @@ with speed), 10 µs hysteresis on the base, and a slow-follow rule (150 µs/s) o
 raised, where the azimuth is unreliable near hanging.
 
 **Safety.** The servo outputs are compiled out by default. Each servo starts with a slow ramp (300 µs/s). The `R`
-command homes the arm to a known start pose, also during an IMU fault (the start pose is known-safe). On the board
+command homes the arm to a fixed start pose, also during an IMU fault: the pose does not depend on the sensors, and
+its shoulder and elbow pulses are inside the measured envelope. On the board
 (`include/edgeneuro/control/imu_health.hpp`), an IMU reading that is implausible (an axis at full scale, or a magnitude
 outside 0.3–3 g) or unchanged for 0.3 s makes every servo hold its pulse; a sensor found reset (`PWR_MGMT_1`) is woken
 again. On the PC (`tools/sensor_health.py`), missing data, frozen readings and a magnitude far from 1 g are caught as
@@ -131,7 +132,7 @@ well, and the model holds its pose. A calibration received over UART is checksum
 | --- | --- | --- | --- |
 | R1 | No heap allocation in the hot loop | `NoHeapGuard` (global `operator new` hook) armed around `tick()` in host tests, and on the target in `heap_guard_check`; the firmware image links no `malloc`/`free`/`_sbrk` | Met |
 | R2 | Fixed 1 kHz control loop (one `ENV` sample per tick) | TIM2 TRGO → ADC1; report intervals 1.002–1.005 s; 1007 ticks/s in the full loop | Met |
-| R3 | IMU reads never block a tick | Non-blocking I2C state machine; ~274 reads/s per IMU with both on one bus | Met |
+| R3 | IMU reads never block a tick | Non-blocking I2C state machine; ~274 reads/s per IMU with both on one bus | Met, except that recovering from a stuck read blocks the loop (§7) |
 | R4 | No undefined behavior; ring buffer correct under concurrency | ASan + UBSan and TSan presets | Met (all three pass, 2026-10-08; CI runs ASan/UBSan) |
 | R5 | Code tested | Catch2 tests (98.7 % line / 88.6 % branch) under ASan/UBSan and a heap guard; headless Python tests; C++ ports checked against Python golden tables; mutation testing on new logic | Met |
 | R6 | Fits the MCU | Servo build: 18.4 KB code, 3.3 KB static RAM | Met |
@@ -169,6 +170,8 @@ well, and the model holds its pose. A calibration received over UART is checksum
 - **EMG not health-checked.** Only the IMUs are checked; a loose electrode can open or close the claw.
 - **No end-to-end latency measurement yet** (arm motion → servo motion); see §8.
 - **UART receive** is polled one byte per loop, so the host paces commands (2 ms per byte).
+- **IMU fault recovery blocks.** After a read stuck for more than 50 ms, the loop clears the I2C bus with a busy-wait
+  and wakes the sensors with blocking register writes (`firmware/src/phase3/mpu6050_i2c.hpp`), missing ticks meanwhile.
 
 ## 8. Next steps
 
@@ -185,7 +188,8 @@ well, and the model holds its pose. A calibration received over UART is checksum
 
 **Considered and dropped:** a browser (Wasm) demo, a HAL-based `Stm32AdcProvider` with DMA (the polled TIM2/ADC path
 meets every requirement), per-finger grasp control, and a gyro-based base (gyro noise while gripping was ~100× the
-noise at rest).
+noise at rest; that was before the 5 Hz DLPF, which cut the spread during a firm grip from 0.5 to 0.02 rad/s, so the
+comparison needs repeating).
 
 ## 9. References
 
