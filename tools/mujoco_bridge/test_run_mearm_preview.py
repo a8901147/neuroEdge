@@ -375,8 +375,29 @@ class CalibrationToBoardTest(unittest.TestCase):
         with mock.patch.object(rdl, "calibrate_pose", lambda *a, **k: next(poses)):
             _c, out = run_preview(None, ALIGNED, ticks=30, serial_factory=lambda: board, skip_calibration=False,
                                   cal_timeout=3.0)
-        self.assertIn("is not used this run", out)
+        self.assertIn("was removed", out)
         self.assertIn("offline default mapping", out)
+        # removed from the file too, so a later --skip-calibration run does not pick it up again
+        self.assertNotIn("mearm_alignment", run_preview.last_calibration)
+        self.assertIn(link.encode(run_preview.last_calibration), b"".join(board.written))
+
+    def test_with_an_alignment_the_board_gets_the_poses_the_preview_maps_with(self):
+        # the alignment's own captures (here: another mount, all poses turned 20 deg) build the preview's mapping, so
+        # the board gets those, not the calibration at the top of the file
+        turn = lambda v: tuple(fx._rotate(v, (1.0, 0.0, 0.0), math.radians(20.0)))
+        cap = {"hang_raw": turn(fx.HANG), "forward_raw": turn(fx.FORWARD), "left_twist_raw": turn(fx.LEFT),
+               "right_twist_raw": turn(fx.RIGHT), "hang_elbow": 0.434}
+        # a base reach at the top of the file belongs to that other capture, so it is not sent with these poses
+        saved = dict(ALIGNED, base_reach_left_raw=list(fx.LEFT), base_reach_right_raw=list(fx.RIGHT),
+                     mearm_alignment=dict(ALIGNED["mearm_alignment"], captures=cap, captured_at="2026-12-01 10:00:00"))
+        board = CalibrationBoard(uart_line(fx.HANG, fx.STRAIGHT))
+        _c, out = run_preview(None, saved, ticks=30, serial_factory=lambda: board, cal_timeout=3.0)
+        expected = dict(fx.SAVED_9_13, baseline_raw=cap["hang_raw"], forward_raw=cap["forward_raw"],
+                        left_twist_raw=cap["left_twist_raw"], right_twist_raw=cap["right_twist_raw"], zero_elbow=0.434)
+        sent = b"".join(board.written)
+        self.assertIn(link.encode(expected), sent)
+        self.assertNotIn(link.encode(fx.SAVED_9_13), sent)
+        self.assertIn("the board applied it (captured 2026-12-01 10:00:00)", out)   # the alignment's, not the file's
 
 
 class EmgThresholdTest(unittest.TestCase):
@@ -873,7 +894,6 @@ class RobustnessToBadInputTest(unittest.TestCase):
         self.assertLess(out.index("[STALE]"), out.index("[OK]"))
 
 
-
 class ViewerPacingTest(unittest.TestCase):
     """The window is redrawn every 20 physics steps, as the humanoid loop does, not after every 1 ms step."""
 
@@ -889,6 +909,36 @@ class ViewerPacingTest(unittest.TestCase):
             _ctrl, out = run_preview(uart_line(fx.FORWARD, fx.STRAIGHT), fx.SAVED_9_13, ticks=401, frames=frames)
         self.assertNotIn("->  mearm", out)                     # no step followed the arm
         self.assertEqual(run_preview.last_viewer.syncs, 20)
+
+
+class FreshArmCalibrationTest(unittest.TestCase):
+    """The humanoid path saves its fresh poses with the same helper, so a saved alignment goes there too."""
+
+    def test_saving_fresh_poses_removes_the_alignment_and_keeps_the_rest(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "shoulder_calibration.json"
+            path.write_text(json.dumps(dict(ALIGNED, emg_threshold=1129)))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rdl.save_arm_calibration(path, {"forward_raw": [0.0, 0.0, 1.0]})
+            saved = json.loads(path.read_text())
+        self.assertNotIn("mearm_alignment", saved)
+        self.assertEqual(saved["emg_threshold"], 1129)
+        self.assertEqual(saved["forward_raw"], [0.0, 0.0, 1.0])
+        self.assertIn("was removed", out.getvalue())
+
+
+class MearmOptionsTest(unittest.TestCase):
+    def test_humanoid_only_options_with_mearm_stop_with_an_error(self):
+        for extra in (["--log-file", "session.log"], ["--optional-sensors", "emg"]):
+            err = io.StringIO()
+            with mock.patch.object(sys, "argv", ["run_demo_live.py", "--mearm", *extra]), \
+                    mock.patch.object(rdl, "run_mearm_preview") as preview, \
+                    contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as cm:
+                rdl.main()
+            self.assertEqual(cm.exception.code, 2, extra)
+            self.assertIn("not to --mearm", err.getvalue())
+            preview.assert_not_called()
 
 
 if __name__ == "__main__":
