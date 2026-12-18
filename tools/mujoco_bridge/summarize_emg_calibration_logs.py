@@ -3,9 +3,12 @@ logged to emg_calibration_logs/ (see EMG_CALIBRATION_LOG_DIR's own comment
 in run_demo_live.py -- this is the long-term "is mean+K*std actually the
 right algorithm" observation the author asked for 2026-09-19, not something
 this script itself judges). One row per real calibration session: when,
-which EMG_THRESHOLD_K/git commit produced it, the computed threshold and
-margin, and whether it was auto-flagged SUSPECT (contracted_mean never
-cleared its own threshold) purely from the filename -- no need to open
+which EMG_THRESHOLD_K/git commit produced it, the computed threshold, the
+grip's level (grip_level: the mean window midpoint of the clench recording,
+the value calibrate_emg_threshold compares with the threshold) and its
+margin, and whether the session was flagged SUSPECT (that level did not
+exceed the threshold; the flag is the one logged at the time, so entries
+from before 2026-11-02 used the clench's mean emg_max) -- no need to open
 every JSON file by hand to decide what's worth a closer look.
 
 Usage:
@@ -36,6 +39,15 @@ def load_entries(log_dir):
     return entries
 
 
+def grip_level(entry):
+    """Mean (emg_min + emg_max) / 2 over the logged clench windows, as run_demo_live.emg_window_midpoints computes
+    it; NaN when the entry has no contracted_tail_raw."""
+    tail = entry.get("contracted_tail_raw") or []
+    if not tail:
+        return float("nan")
+    return sum((s[1] + s[2]) / 2.0 for s in tail) / len(tail)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--suspect-only", action="store_true", help="only list SUSPECT-flagged entries")
@@ -55,15 +67,16 @@ def main():
         print("no matching log entries.")
         return
 
-    header = f"{'timestamp':17s} {'commit':8s} {'K':>6s} {'threshold':>9s} {'contracted_mean':>15s} {'margin':>8s}  flag"
+    header = f"{'timestamp':17s} {'commit':8s} {'K':>6s} {'threshold':>9s} {'grip_level':>10s} {'margin':>8s}  flag"
     print(header)
     print("-" * len(header))
     for path, d in entries:
-        margin = d["contracted_mean"] - d["threshold"]
+        level = grip_level(d)
+        margin = level - d.get("threshold", float("nan"))
         flag = "SUSPECT" if d.get("suspect") else ""
         print(f"{d.get('timestamp', '?'):17s} {str(d.get('git_commit') or '?'):8s} "
               f"{d.get('emg_threshold_k', float('nan')):6.1f} {d.get('threshold', float('nan')):9.0f} "
-              f"{d.get('contracted_mean', float('nan')):15.0f} {margin:8.0f}  {flag}")
+              f"{level:10.0f} {margin:8.0f}  {flag}")
 
     n_suspect = sum(1 for _, d in entries if d.get("suspect"))
     print(f"\n{len(entries)} entries ({n_suspect} flagged SUSPECT).")

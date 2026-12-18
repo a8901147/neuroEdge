@@ -1,8 +1,7 @@
 """Sensors -> REAL MEArm servo pulses (shoulder, elbow): the last step of Path B, offline and tested before any real use.
 
     Path B decode (mearm_pathb)  ->  model shoulder command  +  the elbow the person asks for (NOT linkage-projected)
-      -> [mode] -> measured link-angle map (mearm_pulse_map, data/mearm_angles_*_signed.json)  -> pulses
-      -> measured safe envelope (gen_mearm_envelope / edgeneuro::PulseEnvelope)
+      -> [mode] -> pulses, always inside the measured safe envelope (gen_mearm_envelope / edgeneuro::PulseEnvelope)
 
 Why the elbow is not projected here: mearm_pathb.project_elbow squeezes the elbow into the linkage band of the MuJoCo
 model (MeArmPilot's numbers, ~32 deg). Measured on THIS arm (SESSION_LOG 2026-09-27) that band does not exist in the safe
@@ -10,12 +9,19 @@ region; what does exist -- base-plate collisions and a linkage bind at high shou
 measured envelope encodes. The elbow is carried as the MODEL's relative elbow angle, i.e. the angle between upper arm and
 forearm, which is what a human elbow bend means.
 
-Modes (the shoulder only; the real arm reaches ~1/3 of the model's shoulder travel):
-  geometric  the model command converted exactly: real link angles = the MuJoCo MeArm's, but most of a human raise
-             saturates at the ends of the safe range;
-  stretch    the model's whole shoulder travel is spread over the safe range: the whole raise moves the arm, but the
-             real upper arm is at a different angle from the model's.
-The base is base_pulse() (measured range and direction, 2026-09-28); the claw is grip -> claw_map.
+Modes (MODES; DEFAULT_MODE is height_reach):
+  height_reach  2026-10-03 (_height_reach): the person's arm drives the two servos crosswise. Raising the arm moves the
+                elbow servo across smooth_elbow_window (the claw's height); bending the elbow moves the shoulder servo
+                across the measured shoulder range (reach). No link-angle map.
+  geometric     the model's shoulder command through the measured link-angle map (mearm_pulse_map,
+                data/mearm_angles_*_signed.json): real link angles = the MuJoCo MeArm's, but the envelope's
+                shoulder range covers about 2/3 of the model's shoulder travel, and the rest of a raise saturates at
+                its ends;
+  stretch       the model's whole shoulder travel spread over the safe range, then the same map: the whole raise moves
+                the arm, but the real upper arm is at a different angle from the model's.
+In geometric and stretch the person's bend is spread over the elbow window the envelope allows at that shoulder (see
+pulses()). The base is base_pulse() (measured range and direction, 2026-09-28); the claw is not here (grip ->
+claw_map() in include/edgeneuro/control/mearm_servo_maps.hpp).
 """
 import json
 import math

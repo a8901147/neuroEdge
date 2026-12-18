@@ -22,7 +22,7 @@ WINDOW_S = 1.0
 MIN_SAMPLES = 20                 # healthy is ~34 lines/s (2026-10-03: the firmware queues its UART output; 115200 baud
                                  # carries ~34 of its ~346-byte lines per second): below this the RATE is low -> warning
 MIN_SAMPLES_TO_JUDGE = 10        # below this there is too little to trust anything -> fault
-FROZEN_RUN = 30                  # ~0.3 s of bit-identical readings: never happens with a live sensor
+FROZEN_RUN = 30                  # ~0.9 s of bit-identical readings at ~34 lines/s: never happens with a live sensor
 SATURATION_G = 1.99              # the +-2 g range's full scale (32767/16384 = 1.99994)
 SATURATED_SHARE = 0.5
 MAGNITUDE_OK_G = (0.7, 1.3)
@@ -277,7 +277,7 @@ POLL_GAP_S = 0.25   # a longer pause between polls means the caller was blocked,
 
 class LatestSamplePoller:
     """Feeds a HealthMonitor from a run_demo_live.LatestSample without changing that class: a new sample is recognised
-    by `last_update_monotonic` changing (so polling at 1 kHz a 100 Hz stream does not look like repeats), and the
+    by `last_update_monotonic` changing (so polling faster than the ~34 lines/s arrive does not look like repeats), and the
     firmware's completions are read from its `shoulder_completions` / `elbow_completions` attributes."""
 
     def __init__(self, latest, monitor):

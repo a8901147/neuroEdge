@@ -41,7 +41,7 @@ constexpr float kForearmSlopeDegPerUs = {a.elbow["slope"]:.9f}f;
     cal = pb.make_calibration(fx.SAVED_9_13)
     raws = list(fx.REAL_LOG_2026_09_24) + [fx.HANG, fx.FORWARD, fx.LEFT, fx.RIGHT,
                                            tuple(-c for c in fx.HANG), fx._slerp(fx.HANG, fx.FORWARD, 0.5)]
-    # a sweep of the raise. /21, not /20: with the 1500..1950 shoulder range (2026-09-28) a /20 grid put every other pose
+    # a sweep of the raise. /21, not /20: with the shoulder range of 2026-09-28 (1500..1950) a /20 grid put every other pose
     # EXACTLY on x.5 us (450 * 0.05 = 22.5), where float and double break the tie differently -- a grid artifact
     raws += [fx._slerp(fx.HANG, fx.FORWARD, i / 21) for i in range(22)]
     bends = (fx.STRAIGHT, fx.STRAIGHT + 0.5, fx.STRAIGHT + 1.2, fx.FLEXED, 0.0, 3.1)
