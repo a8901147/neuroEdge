@@ -18,6 +18,7 @@ versions follow [Semantic Versioning](https://semver.org/). What was verified on
   a file missing from the commit fails locally as it would in CI.
 
 ### Changed
+- README and PRD no longer state the number of tests, which every new test changed; they say what CI runs.
 - `DEVELOPMENT.md` rewritten: build and test commands and the rules the code and documents follow. For the hardware
   and for starting the app after an SWD flash it points to `firmware/README.md`, as `check_hardware_ready.py` now
   does too. `firmware/README.md` also says that this start, a jump straight to the app's reset handler, needs
