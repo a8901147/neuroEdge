@@ -177,7 +177,7 @@ class AlignmentFlowTest(unittest.TestCase):
         self.assertLess(shoulder, cma.SH_LOW_ELEV)
 
     def test_never_touches_the_humanoid_paths_calibration_keys(self):
-        # Path A (--humanoid) owns these keys; this tool must leave every one
+        # Path A (the humanoid path) owns these keys; this tool must leave every one
         # of them EXACTLY as it found them (explicit requirement 2026-09-25).
         old = {"emg_threshold": 1129, "baseline_raw": [1, 0, 0], "forward_raw": [0, 0, 1],
                "left_twist_raw": [0, 1, 0], "right_twist_raw": [0, -1, 0], "zero_elbow": 0.1,
@@ -375,7 +375,8 @@ class MainLoopTest(unittest.TestCase):
 
         def fake_launch(model, data):
             captured["model"], captured["data"] = model, data
-            return prev.FakeViewer(ticks)
+            self.viewer = prev.FakeViewer(ticks)
+            return self.viewer
 
         out = io.StringIO()
         argv = ["calibrate_mearm_alignment.py", "--port", "fake",
@@ -407,6 +408,10 @@ class MainLoopTest(unittest.TestCase):
         self.assertAlmostEqual(ctrl["base"], 0.3, places=1)          # position servos settle near ctrl
         self.assertAlmostEqual(ctrl["shoulder"], 0.5, places=1)
         self.assertIn("model ctrl:", out)
+
+    def test_the_viewer_is_synced_once_every_20_steps(self):
+        self._run_main(lambda state, latest, args: time.sleep(5), self._good_serial, ticks=401)
+        self.assertEqual(self.viewer.syncs, 20)
 
     def test_an_unplugged_adapter_stops_the_tool_with_a_clear_message(self):
         import serial
