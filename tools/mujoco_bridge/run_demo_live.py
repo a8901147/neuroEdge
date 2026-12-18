@@ -1433,6 +1433,7 @@ def calibrate_pose(latest, instruction, ref_raw=None, min_tilt_deg=None, ignore=
 
 
 CAL_CONFIRM_TIMEOUT_S = 4.0   # the board's diag line comes once a second
+CAL_DIAG_WAIT_S = 2.5         # for the first diag line before sending (sensor_health.DIAG_VALID_S)
 CAL_SEND_ATTEMPTS = 3     # resends only for a message damaged on the way (cal_malformed), never for a refused one
 
 # Minimum tilt of FORWARD/LEFT_TWIST/RIGHT_TWIST from BASELINE (moved out of main(), 2026-10-03): comfortably above real
@@ -1446,16 +1447,27 @@ def _diag_int(text, key):
     return int(m.group(1)) if m else None
 
 
-def send_calibration_to_board(ser, latest, saved, timeout_s=None):
+def send_calibration_to_board(ser, latest, saved, timeout_s=None, diag_wait_s=None):
     """Sends the arm calibration to phase3_control_loop over UART (mearm_calibration_link; 2026-10-03:
     the real arm uses it at once, no re-flash) and waits for the board's diag line to confirm it (cal_applied
     goes up). Never fatal: a board that does not confirm (servos-off build, older firmware) keeps its compiled-in
     calibration, and that is said plainly. Returns True when confirmed."""
     import mearm_calibration_link
     timeout_s = CAL_CONFIRM_TIMEOUT_S if timeout_s is None else timeout_s
-    before = _diag_int(getattr(latest, "last_diag_text", None), "cal_applied")
-    before_rej = _diag_int(getattr(latest, "last_diag_text", None), "cal_rejected") or 0
-    before_mal = _diag_int(getattr(latest, "last_diag_text", None), "cal_malformed") or 0
+    diag_wait_s = CAL_DIAG_WAIT_S if diag_wait_s is None else diag_wait_s
+    # The board's counters are compared with their values before sending, so a diag line must have arrived first:
+    # without one, a calibration the board applied earlier in this boot would read as confirming this one.
+    deadline = time.monotonic() + diag_wait_s
+    while getattr(latest, "last_diag_text", None) is None and time.monotonic() < deadline:
+        time.sleep(0.05)
+    text = getattr(latest, "last_diag_text", None)
+    if text is None:
+        print("⚠ No diag line from the board (not phase3_control_loop?), so the calibration was not sent; "
+              "the real arm keeps its previous calibration.")
+        return False
+    before = _diag_int(text, "cal_applied")
+    before_rej = _diag_int(text, "cal_rejected") or 0
+    before_mal = _diag_int(text, "cal_malformed") or 0
     for attempt in range(1, CAL_SEND_ATTEMPTS + 1):
         mearm_calibration_link.send(ser, saved)
         deadline = time.monotonic() + timeout_s

@@ -50,6 +50,9 @@ versions follow [Semantic Versioning](https://semver.org/). What was verified on
   only.
 
 ### Fixed
+- `run_demo_live.py` waits for the board's first diag line before sending the arm calibration, so a calibration the
+  board applied earlier in the same boot no longer reads as confirming the new one. Without a diag line it does not
+  send.
 - The firmware refuses EMG threshold lines that would grip at rest, never grip or never release (a 0 or above-ADC
   threshold, a 0 release, or a release above the grip threshold); the thresholds in use stay.
 - After the once-a-second power-register read, the I2C turn passed twice (back to the same sensor), so that sensor

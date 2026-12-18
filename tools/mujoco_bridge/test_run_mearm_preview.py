@@ -156,9 +156,10 @@ def run_preview(line, saved, ticks=800, serial_factory=None, events=None, skip_e
         events.append(("emg_calibration", interactive))
         return emg_calibrated
 
-    # most fakes never confirm the calibration; tests not about it should not wait for it. A fake port cannot overrun,
-    # so the real board's per-byte pause (test_mearm_calibration_link) is not needed here either
+    # most fakes never confirm the calibration or send a diag line; tests not about it should not wait for either. A
+    # fake port cannot overrun, so the real board's per-byte pause (test_mearm_calibration_link) is not needed either
     with mock.patch.object(rdl, "CAL_CONFIRM_TIMEOUT_S", cal_timeout), \
+            mock.patch.object(rdl, "CAL_DIAG_WAIT_S", cal_timeout), \
             mock.patch.object(link, "CHUNK_PAUSE_S", 0.0), \
             mock.patch.object(rdl, "calibrate_emg_threshold", fake_emg_calibration), \
             mock.patch.object(rdl.serial, "Serial", make_port), \
@@ -310,6 +311,34 @@ class CalibrationToBoardTest(unittest.TestCase):
         _c, out = run_preview(None, fx.SAVED_9_13, ticks=30, serial_factory=lambda: board, cal_timeout=1.5)
         # (1.5 s: long enough for its diag lines, which say cal_applied=0, to arrive -- that must NOT count)
         self.assertIn("did not confirm", out)
+
+    def test_a_calibration_applied_earlier_in_this_boot_does_not_confirm_this_one(self):
+        # the board already says cal_applied=1; sent before any diag line had arrived, that 1 read as a rise from 0
+        class DiagAfterOneRead:
+            reads = 0
+
+            @property
+            def last_diag_text(self):
+                self.reads += 1
+                return None if self.reads == 1 else "diag cal_applied=1 cal_rejected=0 cal_malformed=0"
+        board = FakeSerial(b"")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            confirmed = rdl.send_calibration_to_board(board, DiagAfterOneRead(), fx.SAVED_9_13, timeout_s=0.3)
+        self.assertFalse(confirmed)
+        self.assertIn("did not confirm", out.getvalue())
+        self.assertEqual(b"".join(board.written), link.encode(fx.SAVED_9_13))
+
+    def test_a_board_without_diag_lines_is_not_sent_the_calibration(self):
+        class NoDiag:
+            last_diag_text = None
+        board = FakeSerial(b"")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertFalse(rdl.send_calibration_to_board(board, NoDiag(), fx.SAVED_9_13, timeout_s=0.2,
+                                                               diag_wait_s=0.2))
+        self.assertEqual(board.written, [])
+        self.assertIn("No diag line", out.getvalue())
 
     def test_without_skip_the_four_poses_are_captured_saved_and_sent(self):
         # a DIFFERENT valid calibration from the saved 9/13 one (all poses turned 20 deg about x), so saving shows
