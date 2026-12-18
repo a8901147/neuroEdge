@@ -226,6 +226,8 @@ static int mpu6050_write_reg(uint8_t reg, uint8_t value) {
 
 // Reads `len` contiguous bytes starting at `reg`: S, address+W, reg,
 // Sr (repeated start), address+R, [len bytes, NACK on the last one], P.
+// `len` is 1 or at least 3: the 2-byte receive needs POS (RM0368 18.3.3),
+// which is not implemented, and no caller reads 2 bytes.
 //
 // Returns a distinct nonzero code per failure site (not just 1) so the
 // caller can blink out WHICH step failed on the LED -- UART on this
@@ -237,7 +239,9 @@ static int mpu6050_write_reg(uint8_t reg, uint8_t value) {
 //   4 = repeated START failed
 //   5 = address+R not ACKed
 //   6 = a data byte was never clocked in (RXNE timeout)
+//   7 = `len` is 0 or 2
 static int mpu6050_read_regs(uint8_t reg, uint8_t *out, uint32_t len) {
+    if (len == 0 || len == 2) return 7;
     if (i2c1_start()) return 1;
     if (i2c1_send_address(MPU6050_ADDR, 0)) { i2c1_stop(); return 2; }
     i2c1_clear_addr();
@@ -259,7 +263,7 @@ static int mpu6050_read_regs(uint8_t reg, uint8_t *out, uint32_t len) {
         return 0;
     }
 
-    // len >= 2: RM0368 18.3.3 "For N >2-byte reception, from N-2 data
+    // len >= 3: RM0368 18.3.3 "For N >2-byte reception, from N-2 data
     // reception" procedure. An earlier version of this function tried to
     // time the ACK-clear and STOP-set relative to RXNE (checked per
     // iteration), which is NOT what the reference manual specifies for
@@ -269,7 +273,7 @@ static int mpu6050_read_regs(uint8_t reg, uint8_t *out, uint32_t len) {
     // to flip ACK/STOP without racing the hardware's next byte" here.
     i2c1_clear_addr();
 
-    for (uint32_t i = 0; i + 2 < len; ++i) {
+    for (uint32_t i = 0; i + 3 < len; ++i) {
         uint32_t guard = 100000u;
         while (!(I2C1->SR1 & I2C_SR1_RXNE)) {
             if (--guard == 0) return 6;
@@ -277,20 +281,19 @@ static int mpu6050_read_regs(uint8_t reg, uint8_t *out, uint32_t len) {
         out[i] = (uint8_t)I2C1->DR;
     }
 
-    // BTF=1: data[len-2] sitting in DR, data[len-1] already fully
-    // shifted in (its ACK bit not yet sent -- SCL is stretched low until
-    // DR is read), data[len] not yet started.
+    // BTF=1: out[len-3] in DR, out[len-2] in the shift register, already
+    // ACKed; SCL is held low until DR is read.
     {
         uint32_t guard = 100000u;
         while (!(I2C1->SR1 & I2C_SR1_BTF)) {
             if (--guard == 0) return 6;
         }
     }
-    I2C1->CR1 &= ~I2C_CR1_ACK; // NACK data[len-1] before its ACK bit goes out
-    out[len - 2] = (uint8_t)I2C1->DR; // releases the clock stretch
+    I2C1->CR1 &= ~I2C_CR1_ACK; // the next byte, out[len-1], is the NACKed one
+    out[len - 3] = (uint8_t)I2C1->DR; // releases the clock stretch
 
-    // BTF=1 again: data[len-1] in DR, data[len] (the final byte) fully
-    // shifted in.
+    // BTF=1 again: out[len-2] in DR, out[len-1] (the final byte) in the
+    // shift register.
     {
         uint32_t guard = 100000u;
         while (!(I2C1->SR1 & I2C_SR1_BTF)) {
@@ -298,6 +301,7 @@ static int mpu6050_read_regs(uint8_t reg, uint8_t *out, uint32_t len) {
         }
     }
     I2C1->CR1 |= I2C_CR1_STOP;
+    out[len - 2] = (uint8_t)I2C1->DR;
     out[len - 1] = (uint8_t)I2C1->DR;
     return 0;
 }
