@@ -114,6 +114,14 @@ versions follow [Semantic Versioning](https://semver.org/). What was verified on
   space alone, a tick line could wait behind up to 896 bytes (78 ms), and the queue stayed near that limit because the
   loop offers a tick line every 10 ms, more bytes than the UART sends. A tick line now starts going out within 10 ms
   of being queued; the UART still limits how many lines per second get through.
+- The EMG threshold (`T`) and homing (`R`) commands are sent one byte every 2 ms, as the calibration is, and checked
+  against the diag line, which now reports the thresholds in use (`thr_on=`, `thr_rel=`) and counts `R` lines
+  (`home_requests=`); a line that did not arrive whole is sent again. A lost byte could drop a threshold line, leaving
+  the boot threshold (2800, above every grip in the README's recordings), or shorten its release value, unnoticed.
+  `R` counts only as a whole line, so a stray `R` byte no longer starts homing. An overrun flag left set with nothing
+  to read was counted again on every loop pass until the next byte arrived; it is now counted once. A non-finite float
+  prints as `nan` or `inf` instead of digits. The diag line's size bound grows from 640 to 768 bytes: with its counters
+  grown over a long session, the line could exceed 640.
 - Descriptions that no longer matched the code:
   - `check_hardware_ready.py` described the streamed `elbow` value as shoulder pitch minus elbow pitch; it is the angle
     between the two IMUs' gravity vectors, and `--live-check` judges each IMU by its I2C read counters, not by `elbow`.

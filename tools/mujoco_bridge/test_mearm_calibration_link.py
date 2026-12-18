@@ -64,6 +64,17 @@ class SendTest(unittest.TestCase):
         self.assertGreaterEqual(link.CHUNK_PAUSE_S, 0.002)
         self.assertEqual(len(sleeps), len(writes))
 
+    def test_any_command_can_be_written_paced(self):
+        # the EMG threshold and R go the same way (run_demo_live.send_emg_threshold, send_home)
+        writes, sleeps = [], []
+
+        class Port:
+            def write(self, b):
+                writes.append(bytes(b))
+        link.write_paced(Port(), b"T1876,1523\n", sleep=sleeps.append)
+        self.assertEqual(writes, [bytes([c]) for c in b"T1876,1523\n"])
+        self.assertEqual(sleeps, [link.CHUNK_PAUSE_S] * len(writes))
+
 
 if __name__ == "__main__":
     unittest.main()

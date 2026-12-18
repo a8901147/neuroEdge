@@ -956,11 +956,73 @@ def send_emg_threshold(ser, threshold, release=None):
 
     2026-10-04: with `release`, "T<threshold>,<release>\n" -- the board then
     grips above the threshold and lets go only below the lower release
-    threshold (GripStateMachine::set_thresholds; see emg_release_threshold)."""
-    if release is None:
-        ser.write(f"T{int(threshold)}\n".encode("ascii"))
-    else:
-        ser.write(f"T{int(threshold)},{int(release)}\n".encode("ascii"))
+    threshold (GripStateMachine::set_thresholds; see emg_release_threshold).
+
+    Sent one byte every 2 ms, like the arm calibration (mearm_calibration_link.write_paced): the firmware reads one
+    received byte per main-loop pass, and a lost byte can drop the line or shorten a number. The callers use
+    send_emg_threshold_confirmed, which checks what the board took."""
+    import mearm_calibration_link
+    line = f"T{int(threshold)}\n" if release is None else f"T{int(threshold)},{int(release)}\n"
+    mearm_calibration_link.write_paced(ser, line.encode("ascii"))
+
+
+def send_emg_threshold_confirmed(ser, latest, threshold, release=None):
+    """send_emg_threshold, then the diag line's thr_on= and thr_rel= confirm the thresholds in use; the line is sent
+    again while the board reports other values (CAL_SEND_ATTEMPTS in all). Returns True when confirmed, False when not,
+    and None when the firmware does not report its thresholds."""
+    on = int(threshold)
+    rel = on if release is None else int(release)
+    for attempt in range(1, CAL_SEND_ATTEMPTS + 1):
+        send_emg_threshold(ser, threshold, release)
+        deadline = time.monotonic() + CAL_CONFIRM_TIMEOUT_S
+        text = None
+        while time.monotonic() < deadline:
+            text = getattr(latest, "last_diag_text", None)
+            if text is not None and _diag_int(text, "thr_on") is None:
+                print("Note: this firmware does not report its EMG thresholds in the diag line, so the threshold sent "
+                      "could not be confirmed.")
+                return None
+            if text is not None and (_diag_int(text, "thr_on"), _diag_int(text, "thr_rel")) == (on, rel):
+                return True
+            time.sleep(0.05)
+        if text is None:
+            print("⚠ No diag line from the board, so the EMG threshold could not be confirmed.")
+            return False
+        if attempt < CAL_SEND_ATTEMPTS:
+            print(f"The board still reports other EMG thresholds (bytes lost on the way?); resending "
+                  f"(attempt {attempt + 1})...")
+    print(f"⚠ The board did not take the EMG threshold in {CAL_SEND_ATTEMPTS} attempts (serial wiring?); it keeps "
+          f"the thresholds it had.")
+    return False
+
+
+def send_home(ser, latest):
+    """Sends "R\\n" (walk every servo back to the start pose) one byte every 2 ms, and confirms it from the diag line's
+    home_requests= count of whole R lines, sending it again while the count has not gone up (CAL_SEND_ATTEMPTS in all).
+    Returns True when confirmed, False when not (also when no diag line has arrived), and None (with a note) when the
+    firmware does not report the count."""
+    import mearm_calibration_link
+    text = getattr(latest, "last_diag_text", None)
+    before = _diag_int(text, "home_requests")
+    for attempt in range(1, CAL_SEND_ATTEMPTS + 1):
+        mearm_calibration_link.write_paced(ser, b"R\n")
+        if text is None:
+            print("⚠ No diag line from the board, so R could not be confirmed: the servos may not walk back to the "
+                  "start pose.")
+            return False
+        if before is None:
+            print("Note: this firmware does not count R lines in its diag line, so R could not be confirmed.")
+            return None
+        deadline = time.monotonic() + CAL_CONFIRM_TIMEOUT_S
+        while time.monotonic() < deadline:
+            count = _diag_int(getattr(latest, "last_diag_text", None), "home_requests")
+            if count is not None and count > before:
+                return True
+            time.sleep(0.05)
+        if attempt < CAL_SEND_ATTEMPTS:
+            print(f"The board did not confirm R; resending (attempt {attempt + 1})...")
+    print("⚠ The board did not confirm R: the servos may not walk back to the start pose.")
+    return False
 
 
 # 2026-10-04: two thresholds (hysteresis), the standard cure for an on/off myoelectric switch that chatters. The
@@ -1164,7 +1226,7 @@ def calibrate_emg_threshold(ser, latest, interactive=True):
 
     release = emg_release_threshold(relaxed_mean, threshold)
     print(f"Release threshold={release} (grip above {threshold}, release below {release})")
-    send_emg_threshold(ser, threshold, release)
+    send_emg_threshold_confirmed(ser, latest, threshold, release)
     return EmgThreshold(threshold, release)
 
 
@@ -1276,7 +1338,7 @@ def apply_emg_threshold(args, ser, latest):
             print("--skip-emg-calibration: this calibration has no release threshold (it predates 2026-10-04), so grip "
                   "and release use the same threshold. Recalibrate the EMG (without --skip-emg-calibration) to get a "
                   "release threshold, which makes a held grip less likely to let go.")
-        send_emg_threshold(ser, emg_threshold, release)
+        send_emg_threshold_confirmed(ser, latest, emg_threshold, release)
     else:
         emg_threshold = calibrate_emg_threshold(ser, latest, interactive=True)
         if emg_threshold is not None:
@@ -1430,7 +1492,7 @@ def calibrate_pose(latest, instruction, ref_raw=None, min_tilt_deg=None, ignore=
               f"reference pose for a stable calibration. Try again with a bigger movement.\n")
 
 
-CAL_CONFIRM_TIMEOUT_S = 4.0   # the board's diag line comes once a second
+CAL_CONFIRM_TIMEOUT_S = 4.0   # the board's diag line comes once a second (also for the T and R commands)
 CAL_DIAG_WAIT_S = 2.5         # for the first diag line before sending (sensor_health.DIAG_VALID_S)
 CAL_SEND_ATTEMPTS = 3     # resends only for a message damaged on the way (cal_malformed), never for a refused one
 
@@ -1664,8 +1726,8 @@ def run_mearm_preview(args):
     send_calibration_to_board(ser, latest, load_calibration_file(args.calibration_file))
 
     input("\n--mearm: let your arm hang down; after Enter the servos walk back to the start pose: ")
-    ser.write(b"R\n")
-    print("--mearm: servos walking back to the start pose (slowly); then they follow your arm.")
+    if send_home(ser, latest) is not False:
+        print("--mearm: servos walking back to the start pose (slowly); then they follow your arm.")
 
     model = mujoco.MjModel.from_xml_path(str(MEARM_SCENE_XML))
     data = mujoco.MjData(model)
