@@ -83,6 +83,7 @@ class ParametersStatedInTheDocsTest(unittest.TestCase):
                          code(INPUT_FILTER, rf"kBaseHysteresisUs = {NUM}u"))
         self.assertEqual(doc(PRD, rf"slow-follow rule \({NUM} µs/s\)"),
                          code(INPUT_FILTER, rf"kRaiseFollowUsPerS = {NUM}f"))
+        self.assertEqual(doc(PRD, rf"and {NUM} µs/s otherwise"), code(INPUT_FILTER, rf"kBaseFollowUsPerS = {NUM}f"))
 
     def test_start_up_ramp_and_start_pose(self):
         self.assertEqual(doc(PRD, rf"slow ramp \({NUM} µs/s\)"), code(SERVO_MAPS, rf"kStartRateUsPerS = {NUM}f"))
