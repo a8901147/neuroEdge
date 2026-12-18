@@ -99,6 +99,9 @@ versions follow [Semantic Versioning](https://semver.org/). What was verified on
 - `run_demo_live.py` no longer calls RIGHT_TWIST a check outside the calibration: both paths send the calibration to
   the board, where it sets the base's right swing, and a calibration whose RIGHT_TWIST is not to the right of FORWARD
   is refused.
+- The MeArm base no longer jumps when a raise ends: not raising, it follows at up to 2000 µs/s instead of passing
+  the target straight through. Replayed on `data/base_raise_20261004.csv`, the largest 10 ms step drops from 365 µs
+  to 20 µs, and the base still reaches the target within 0.3 s of the arm stopping.
 - `--skip-emg-calibration`'s help said a saved threshold goes stale only if the MyoWare gain is turned; the relaxed
   level also moves with posture, re-attached electrodes and wear time (PRD §7, E5).
 - After an I2C NACK or timeout, the firmware woke the IMU again but did not set its 5 Hz DLPF, which a reset

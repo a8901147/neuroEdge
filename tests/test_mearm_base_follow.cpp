@@ -3,7 +3,8 @@
 // down -- above all just after leaving the hanging pose, where the arm's azimuth is very sensitive to a small sideways
 // offset -- the base target jumped (raise forward 1152..1739 us, raise left-front down to 533). "Raising" is decided by
 // the DIRECTION of the motion (more up/down than sideways), not by its speed, so a slow raise still counts (the author's
-// point); only sensor noise is ignored. Not raising, the base follows at once, so it ends where it always would.
+// point); only sensor noise is ignored. Not raising, the base follows at up to kBaseFollowUsPerS, so it ends where it
+// always would without jumping there.
 //
 // The real recording is fed through the firmware's whole servo-block pipeline (1-euro filter -> drive::command ->
 // hysteresis -> this) at its 10 ms cadence; asserts are properties with headroom (DEVELOPMENT.md), not pinned values.
@@ -94,6 +95,11 @@ unsigned span(const std::vector<unsigned>& v) {
     const auto mm = std::minmax_element(v.begin(), v.end());
     return *mm.second - *mm.first;
 }
+unsigned max_step(const std::vector<unsigned>& v) {
+    unsigned m = 0;
+    for (std::size_t k = 1; k < v.size(); ++k) m = std::max(m, v[k] > v[k - 1] ? v[k] - v[k - 1] : v[k - 1] - v[k]);
+    return m;
+}
 double mean_gap(const Run& r) {
     double s = 0;
     for (std::size_t k = 0; k < r.before.size(); ++k)
@@ -141,6 +147,15 @@ TEST_CASE("once the arm stops, the base ends exactly where it always would", "[m
     }
 }
 
+TEST_CASE("real raises and swings: the base never steps more than kBaseFollowUsPerS allows", "[mearm][base_follow]") {
+    // passed straight through when not raising, the base stepped up to 365 us (raise_right_front) in one 10 ms step
+    const auto limit = static_cast<unsigned>(std::lround(M::kBaseFollowUsPerS * kDt));
+    for (const char* phase : {"raise_forward", "raise_left_front", "raise_right_front", "swing_only", "check_diagonal"}) {
+        INFO(phase);
+        CHECK(max_step(run(phase, 1.0, 1.0).after) <= limit);
+    }
+}
+
 TEST_CASE("check (not used to choose the numbers): the author's lower-left -> upper-right raise loses its spike",
           "[mearm][base_follow]") {
     const Run r = run("check_diagonal");
@@ -170,8 +185,8 @@ V pose(float tilt_deg, float az_deg) {
 }
 }  // namespace
 
-TEST_CASE("while raising, the base moves at most kRaiseFollowUsPerS; when the raise stops it catches up at once",
-          "[mearm][base_follow]") {
+TEST_CASE("while raising, the base moves at most kRaiseFollowUsPerS; when the raise stops it catches up at "
+          "kBaseFollowUsPerS", "[mearm][base_follow]") {
     M::BaseRaiseFollow f;
     float tilt = 30.0f;
     unsigned out = f.apply(1500u, &cal(), pose(tilt, 0.0f), kDt);
@@ -184,8 +199,18 @@ TEST_CASE("while raising, the base moves at most kRaiseFollowUsPerS; when the ra
     const float slow = M::kRaiseFollowUsPerS * 0.5f;
     CHECK(static_cast<float>(out) >= 1500.0f - slow - 1.0f);
     CHECK(static_cast<float>(out) <= 1500.0f - slow + 1.0f + M::kRaiseFollowUsPerS * kDt);
-    for (int k = 0; k < 30; ++k) out = f.apply(800u, &cal(), pose(tilt, 0.0f), kDt);   // stopped
+    // stopped: slow while the last kRaiseRateWindowS still shows the raise, then the fast rate; never a jump
+    const auto fast = static_cast<int>(std::lround(M::kBaseFollowUsPerS * kDt));
+    int steps = 0;
+    while (out != 800u && steps < 100) {
+        const unsigned prev = out;
+        out = f.apply(800u, &cal(), pose(tilt, 0.0f), kDt);
+        CHECK(std::abs(static_cast<int>(out) - static_cast<int>(prev)) <= fast);
+        ++steps;
+    }
     CHECK(out == 800u);
+    // within the window plus what the fast rate needs for the whole 1500 -> 800, with two steps to spare
+    CHECK(steps <= static_cast<int>(M::kRaiseRateWindowS / kDt) + (1500 - 800) / fast + 2);
 }
 
 TEST_CASE("a sideways swing is not slowed down", "[mearm][base_follow]") {
@@ -200,7 +225,7 @@ TEST_CASE("a sideways swing is not slowed down", "[mearm][base_follow]") {
     CHECK(out == 1500u + 49u * 20u);
 }
 
-TEST_CASE("after a reading that is not usable, the next one passes as is (no history from before it)",
+TEST_CASE("after a reading that is not usable, the history starts again: the next one is not slowed as a raise",
           "[mearm][base_follow]") {
     M::BaseRaiseFollow f;
     float tilt = 30.0f;
@@ -211,5 +236,5 @@ TEST_CASE("after a reading that is not usable, the next one passes as is (no his
     }
     REQUIRE(f.apply(1500u, &cal(), V{0.0f, 0.0f, 0.0f}, kDt) == 1500u);
     tilt += 40.0f * kDt;
-    CHECK(f.apply(800u, &cal(), pose(tilt, 0.0f), kDt) == 800u);
+    CHECK(f.apply(800u, &cal(), pose(tilt, 0.0f), kDt) == 1500u - std::lround(M::kBaseFollowUsPerS * kDt));
 }
