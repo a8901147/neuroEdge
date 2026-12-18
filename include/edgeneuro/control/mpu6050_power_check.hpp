@@ -12,7 +12,7 @@ namespace edgeneuro::mpu6050 {
 //   * its reset value is 0x40 (SLEEP=1); every other register except WHO_AM_I resets to 0x00;
 //   * USER_CTRL (0x6A) and PWR_MGMT_2 (0x6C) are documented and have no read side effect. 0x6D-0x71 are NOT documented
 //     and 0x74 (FIFO_R_W) pops the FIFO when read, so the health read is exactly 0x6A..0x6C: 3 bytes, which also satisfies
-//     the firmware's verified multi-byte I2C read sequence (it needs at least 3 bytes).
+//     the firmware's multi-byte I2C read sequence (it needs at least 3 bytes, and clocks no byte past them).
 // The firmware writes PWR_MGMT_1 = 0x01 at wake-up (SLEEP=0, CLKSEL=1: PLL with X-gyro reference). A sensor that lost power
 // for a moment between two reads comes back reset -- SLEEP=1 -- without any I2C error the firmware could have seen.
 constexpr uint8_t kHealthReadStartReg = 0x6Au;

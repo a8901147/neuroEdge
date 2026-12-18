@@ -165,8 +165,8 @@ static bool i2c1_bus_recovery(void) {
 
 // Non-blocking multi-byte read. A 14-byte read takes 1.5-2 ms at 100 kHz, longer than one 1 ms tick, so step() checks
 // at most one status flag per call and returns at once; the main loop calls it on every pass and a read completes over
-// a few ticks without delaying the EMG sampling. The register sequence is the N > 2 receive of the verified blocking
-// driver (i2c_mpu6050_hello_main.c).
+// a few ticks without delaying the EMG sampling. The register sequence is the N > 2 receive of RM0368 18.3.3, as in the
+// blocking driver (i2c_mpu6050_hello_main.c).
 enum class ImuReadState : uint8_t {
     Idle,
     WaitStart1,
@@ -283,7 +283,7 @@ public:
                 (void)I2C1->SR1;
                 (void)I2C1->SR2;
                 byte_index_ = 0;
-                state_ = ImuReadState::ReadingMiddle;
+                state_ = (len_ > 3u) ? ImuReadState::ReadingMiddle : ImuReadState::WaitBtfPenultimate;
             } else if (I2C1->SR1 & I2C_SR1_AF) {
                 I2C1->SR1 &= ~I2C_SR1_AF;
                 I2C1->CR1 |= I2C_CR1_STOP;
@@ -297,23 +297,27 @@ public:
             if (I2C1->SR1 & I2C_SR1_RXNE) {
                 buf_[byte_index_] = (uint8_t)I2C1->DR;
                 ++byte_index_;
-                if (byte_index_ == len_ - 2u) {
+                if (byte_index_ == len_ - 3u) {
                     state_ = ImuReadState::WaitBtfPenultimate;
                 }
             }
             return false;
 
+        // BTF: byte len_-3 in DR, byte len_-2 (already ACKed) in the shift register, SCL held low. Clearing ACK before
+        // DR is read makes the last byte the NACKed one, so the sensor sends no byte past the read.
         case ImuReadState::WaitBtfPenultimate:
             if (I2C1->SR1 & I2C_SR1_BTF) {
                 I2C1->CR1 &= ~I2C_CR1_ACK;
-                buf_[len_ - 2u] = (uint8_t)I2C1->DR;
+                buf_[len_ - 3u] = (uint8_t)I2C1->DR;
                 state_ = ImuReadState::WaitBtfLast;
             }
             return false;
 
+        // BTF: byte len_-2 in DR, the last byte in the shift register.
         case ImuReadState::WaitBtfLast:
             if (I2C1->SR1 & I2C_SR1_BTF) {
                 I2C1->CR1 |= I2C_CR1_STOP;
+                buf_[len_ - 2u] = (uint8_t)I2C1->DR;
                 buf_[len_ - 1u] = (uint8_t)I2C1->DR;
                 state_ = ImuReadState::Idle;
                 return true; // full reading complete

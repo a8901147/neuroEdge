@@ -208,10 +208,11 @@ static int mpu6050_write_reg(uint8_t reg, uint8_t value) {
     return 0;
 }
 
-// See i2c_mpu6050_hello_main.c for why the tail of a multi-byte
-// read must be timed off BTF, not RXNE -- this is copied verbatim from
-// the version that was empirically confirmed working on real hardware.
+// Same sequence as mpu6050_read_regs() in i2c_mpu6050_hello_main.c, which
+// explains why the tail of a multi-byte read is timed off BTF, not RXNE.
+// `len` is 1 or at least 3.
 static int mpu6050_read_regs(uint8_t reg, uint8_t *out, uint32_t len) {
+    if (len == 0 || len == 2) return 7;
     if (i2c1_start()) return 1;
     if (i2c1_send_address(MPU6050_ADDR, 0)) { i2c1_stop(); return 2; }
     i2c1_clear_addr();
@@ -235,7 +236,7 @@ static int mpu6050_read_regs(uint8_t reg, uint8_t *out, uint32_t len) {
 
     i2c1_clear_addr();
 
-    for (uint32_t i = 0; i + 2 < len; ++i) {
+    for (uint32_t i = 0; i + 3 < len; ++i) {
         uint32_t guard = 100000u;
         while (!(I2C1->SR1 & I2C_SR1_RXNE)) {
             if (--guard == 0) return 6;
@@ -250,7 +251,7 @@ static int mpu6050_read_regs(uint8_t reg, uint8_t *out, uint32_t len) {
         }
     }
     I2C1->CR1 &= ~I2C_CR1_ACK;
-    out[len - 2] = (uint8_t)I2C1->DR;
+    out[len - 3] = (uint8_t)I2C1->DR;
 
     {
         uint32_t guard = 100000u;
@@ -259,6 +260,7 @@ static int mpu6050_read_regs(uint8_t reg, uint8_t *out, uint32_t len) {
         }
     }
     I2C1->CR1 |= I2C_CR1_STOP;
+    out[len - 2] = (uint8_t)I2C1->DR;
     out[len - 1] = (uint8_t)I2C1->DR;
     return 0;
 }
