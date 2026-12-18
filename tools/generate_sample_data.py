@@ -59,9 +59,9 @@ def wearable_arm_fusion_csv(path: str, num_samples: int = 2000, fs_hz: float = 1
     plus Gaussian noise. ComplementaryFilter's accel_roll_angle,
     atan2(ay, az), recovers the intended roll up to that noise; its
     accel_pitch_angle, atan2(-ax, az), ignores ay, so the pitch it returns
-    also depends on roll. Like the firmware, src/mujoco_bridge_demo.cpp
-    remaps the shoulder IMU's axes before filtering, so the
-    shoulder_pitch=/shoulder_roll= it prints are not the intended angles.
+    also depends on roll. src/mujoco_bridge_demo.cpp remaps the shoulder
+    IMU's axes before filtering, so the shoulder_pitch=/shoulder_roll= it
+    prints are not the intended angles.
 
     Shoulder-pitch/elbow-bend REST/REACH values and the asymmetric rise/fall
     timing below were tuned by directly stepping the target MuJoCo arm+hand

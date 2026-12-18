@@ -19,8 +19,8 @@ import math
 from collections import deque, namedtuple
 
 WINDOW_S = 1.0
-MIN_SAMPLES = 20                 # healthy is ~34 lines/s (2026-10-03: the firmware queues its UART output; 115200 baud
-                                 # carries ~34 of its ~346-byte lines per second): below this the RATE is low -> warning
+MIN_SAMPLES = 20                 # healthy is 34+ lines/s (34.5/s measured 2026-10-03 with ~346-byte lines; the tick
+                                 # line is at most 282 bytes): below this the RATE is low -> warning
 MIN_SAMPLES_TO_JUDGE = 10        # below this there is too little to trust anything -> fault
 FROZEN_RUN = 30                  # ~0.3 s of bit-identical readings: never happens with a live sensor
 SATURATION_G = 1.99              # the +-2 g range's full scale (32767/16384 = 1.99994)
