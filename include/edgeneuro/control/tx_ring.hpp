@@ -41,6 +41,14 @@ public:
         return false;
     }
 
+    // As begin_line(max_len), and also skipped (and counted) while more than `queued_max` bytes are queued: the line
+    // then starts going out after at most `queued_max` bytes instead of behind a longer backlog.
+    bool begin_line(std::size_t max_len, std::size_t queued_max) noexcept {
+        if (count_ <= queued_max && free_space() >= max_len) return true;
+        ++skipped_lines_;
+        return false;
+    }
+
     std::size_t free_space() const noexcept { return N - count_; }
     uint32_t dropped_bytes() const noexcept { return dropped_bytes_; }
     uint32_t skipped_lines() const noexcept { return skipped_lines_; }

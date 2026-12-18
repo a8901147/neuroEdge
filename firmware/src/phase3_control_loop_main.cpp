@@ -395,9 +395,10 @@ int main(void) {
                 }
 #endif
 
-                // The tick line (format: run_demo.py's LINE_RE), sent only if it fits whole with room for a diag line.
-                // At 115200 baud not every line fits; skipped lines are counted in the diag line.
-                if (uart_line_fits(kTickLineMax + kDiagLineMax)) {
+                // The tick line (format: run_demo.py's LINE_RE), sent only if it fits whole with room for a diag line
+                // and at most kTickQueuedAheadMax bytes are queued ahead of it (uart_tick_line_fits). At 115200 baud
+                // not every line is sent; skipped lines are counted in the diag line.
+                if (uart_tick_line_fits()) {
                 usart2_send_string("tick=");
                 usart2_send_uint(tick_count);
                 usart2_send_string(" grip=");

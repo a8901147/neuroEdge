@@ -129,7 +129,8 @@ except the recovery from an IMU fault:
   follow while raising → start-up ramps (`include/edgeneuro/control/`). On an IMU fault nothing is written, so every
   servo stops where it is; only homing (`R`) still moves.
 - *UART.* Output is queued (`TxRing<2048>`) and sent one byte whenever the transmitter is free. A line that doesn't fit
-  is skipped whole and counted, never sent half.
+  is skipped whole and counted, never sent half. A tick line also waits until at most 115 bytes (10 ms of output) are
+  queued ahead of it, so it starts going out within 10 ms of being queued.
 
 **Output** (115200 8N1):
 

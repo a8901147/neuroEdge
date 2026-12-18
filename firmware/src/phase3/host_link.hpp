@@ -81,6 +81,11 @@ static bool g_tx_queued = false;          // false until the main loop starts
 static constexpr std::size_t kTickLineMax = 512u;
 static constexpr std::size_t kDiagLineMax = 640u;
 static constexpr std::size_t kEdgeLineMax = 32u;
+// A tick line is also skipped while more than this is queued: 115 bytes is 10 ms of output at 115200 baud (8N1, 11.5
+// bytes per ms), one servo period, so a tick line starts going out at most ~10 ms after it is queued. Free space alone
+// would let it wait behind up to 896 bytes (2048 - 512 - 640, ~78 ms), and the queue would stay near that limit: the
+// loop offers a tick line every 10 ms, more bytes than the UART can send.
+static constexpr std::size_t kTickQueuedAheadMax = 115u;
 static uint32_t g_rx_overruns = 0u;       // USART SR.ORE seen: a received byte was lost before it was read
 
 static void usart2_pump(void) {
@@ -97,6 +102,11 @@ static void usart2_pump(void) {
 
 static bool uart_line_fits(std::size_t max_len) {
     return !g_tx_queued || g_tx.begin_line(max_len);
+}
+
+// A tick line's gate: it and a diag line after it fit, and at most kTickQueuedAheadMax bytes are queued ahead of it.
+static bool uart_tick_line_fits(void) {
+    return !g_tx_queued || g_tx.begin_line(kTickLineMax + kDiagLineMax, kTickQueuedAheadMax);
 }
 
 static void usart2_send_byte_blocking(uint8_t byte) {

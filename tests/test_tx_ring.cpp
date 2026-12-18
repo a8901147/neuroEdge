@@ -66,3 +66,16 @@ TEST_CASE("TxRing: a line is started only if all of it fits -- otherwise it is s
     REQUIRE(r.free_space() == 3u);                        // nothing was queued for the skipped line
     REQUIRE(r.begin_line(3));
 }
+
+TEST_CASE("TxRing: a line can wait for the backlog to drop to queued_max bytes -- skipped and counted until then",
+          "[tx_ring]") {
+    Ring r;
+    for (uint8_t i = 0; i < 3; ++i) r.push(i);
+    REQUIRE_FALSE(r.begin_line(2, 2));                    // 3 queued: skipped, although 5 bytes are free
+    REQUIRE(r.skipped_lines() == 1u);
+    uint8_t out = 0;
+    r.pop(out);
+    REQUIRE(r.begin_line(2, 2));                          // 2 queued
+    REQUIRE_FALSE(r.begin_line(7, 2));                    // 2 queued, but 6 free: the whole line must still fit
+    REQUIRE(r.skipped_lines() == 2u);
+}

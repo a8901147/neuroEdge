@@ -110,6 +110,10 @@ versions follow [Semantic Versioning](https://semver.org/). What was verified on
   STOP just before the recovery, which sends its own on the pins.
 - After the once-a-second power-register read, the I2C turn passed twice (back to the same sensor), so that sensor
   read twice in a row.
+- The firmware queues a tick line only while at most 115 bytes (10 ms at 115200 baud) wait ahead of it. Gated on free
+  space alone, a tick line could wait behind up to 896 bytes (78 ms), and the queue stayed near that limit because the
+  loop offers a tick line every 10 ms, more bytes than the UART sends. A tick line now starts going out within 10 ms
+  of being queued; the UART still limits how many lines per second get through.
 - Descriptions that no longer matched the code:
   - `check_hardware_ready.py` described the streamed `elbow` value as shoulder pitch minus elbow pitch; it is the angle
     between the two IMUs' gravity vectors, and `--live-check` judges each IMU by its I2C read counters, not by `elbow`.
