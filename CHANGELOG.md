@@ -77,6 +77,11 @@ versions follow [Semantic Versioning](https://semver.org/). What was verified on
 - `run_demo_live.py` no longer calls RIGHT_TWIST a check outside the calibration: both paths send the calibration to
   the board, where it sets the base's right swing, and a calibration whose RIGHT_TWIST is not to the right of FORWARD
   is refused.
+- The servo timer loads its prescaler before it starts, so the first frame after boot is a normal 20 ms frame; its
+  pulses were under 100 µs. The four new pulse widths of a servo step take effect at the same 50 Hz update, so
+  shoulder and elbow no longer differ by one frame when an update falls between their writes; they are computed
+  first, so only the four register writes hold the update back. The EMG input is
+  sampled for 480 ADC cycles instead of the reset value of 3, enough for a source of a few kΩ to settle.
 - `--skip-emg-calibration`'s help said a saved threshold goes stale only if the MyoWare gain is turned; the relaxed
   level also moves with posture, re-attached electrodes and wear time (PRD §7, E5).
 - `run_demo_live.py` waits for the board's first diag line before sending the arm calibration, so a calibration the

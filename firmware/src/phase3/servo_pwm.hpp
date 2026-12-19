@@ -54,5 +54,8 @@ static void tim3_pwm_50hz_4ch_init(void) {
     TIM3->CCER |= TIM_CCER_CC1E | TIM_CCER_CC2E | TIM_CCER_CC3E | TIM_CCER_CC4E;
 
     TIM3->CR1 |= TIM_CR1_ARPE;
+    // PSC is buffered: without an update event first, the first frame would count at 16 MHz, a 1.25 ms frame with
+    // pulses under 100 us. UG loads PSC (and the preloaded values) before the counter starts.
+    TIM3->EGR = TIM_EGR_UG;
     TIM3->CR1 |= TIM_CR1_CEN;
 }
