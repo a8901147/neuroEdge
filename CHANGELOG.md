@@ -82,6 +82,12 @@ versions follow [Semantic Versioning](https://semver.org/). What was verified on
 - `run_demo_live.py` waits for the board's first diag line before sending the arm calibration, so a calibration the
   board applied earlier in the same boot no longer reads as confirming the new one. Without a diag line it does not
   send.
+- `run_demo_live.py --mearm` with a saved `mearm_alignment` sent the board the calibration at the top of the file,
+  while the preview mapped with the poses the alignment captured, possibly on another day or mount. The board now gets
+  the alignment's poses too, without a base reach from the top of the file, which belongs to that other capture.
+- A fresh arm calibration in `run_demo_live.py` removes a saved `mearm_alignment` from the file. Before, `--mearm`
+  ignored it for that run only, and the next `--skip-calibration` run used it again.
+- `--mearm` with `--log-file` or `--optional-sensors` stops with an error; before, both were ignored without a word.
 - The firmware refuses EMG threshold lines that would grip at rest, never grip or never release (a 0 or above-ADC
   threshold, a 0 release, or a release above the grip threshold); the thresholds in use stay.
 - After the once-a-second power-register read, the I2C turn passed twice (back to the same sensor), so that sensor

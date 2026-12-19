@@ -1139,18 +1139,29 @@ def load_calibration_file(path):
     return {}
 
 
-def save_calibration_fields(path, fields):
+def save_calibration_fields(path, fields, remove=()):
     """Read-merge-write: loads any existing calibration file, updates just
     `fields`, writes the merged result back. Plain overwrite would silently
     drop whichever of {shoulder, EMG} calibration ISN'T being saved by this
     particular call -- e.g. running --skip-calibration (shoulder) together
     with a fresh EMG calibration would otherwise erase the shoulder data
-    this same run intentionally left untouched, and vice versa."""
+    this same run intentionally left untouched, and vice versa.
+    Keys in `remove` are deleted; returns the ones that were there."""
     data = load_calibration_file(path)
+    removed = [k for k in remove if data.pop(k, None) is not None]
     data.update(fields)
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w") as f:
         json.dump(data, f, indent=2)
+    return removed
+
+
+def save_arm_calibration(path, fields):
+    """Saves freshly captured arm poses and removes the saved mearm_alignment: its poses come from an earlier capture,
+    possibly of another mount, and a later --mearm --skip-calibration would use them instead of these."""
+    if save_calibration_fields(path, fields, remove=("mearm_alignment",)):
+        print("The saved MeArm alignment came from an earlier calibration and was removed; run "
+              "calibrate_mearm_alignment.py again for --mearm's finer mapping.")
 
 
 # MeArm actuator ctrlrange, copied from mearm_scene.xml's <actuator> block
@@ -1394,6 +1405,23 @@ def _diag_int(text, key):
     return int(m.group(1)) if m else None
 
 
+def board_calibration(saved):
+    """What --mearm sends to the board: with a saved mearm_alignment, the poses that alignment captured, which the
+    preview also maps with (_mearm_calibration), so the board and the model use one capture; otherwise `saved`. The
+    alignment's captured_at goes with its poses, for the message that names when the applied poses were captured. A
+    base reach at the top of the file is left out: the alignment captured none, and one from another capture would be
+    decoded with these poses, so the board uses their default reach (mearm_real.default_base_reach)."""
+    alignment = saved.get("mearm_alignment")
+    if alignment is None:
+        return saved
+    cap = alignment["captures"]
+    rest = {k: v for k, v in saved.items() if k not in ("base_reach_left_raw", "base_reach_right_raw")}
+    return dict(rest, baseline_raw=cap["hang_raw"], forward_raw=cap["forward_raw"],
+                left_twist_raw=cap["left_twist_raw"], right_twist_raw=cap["right_twist_raw"],
+                zero_elbow=cap["hang_elbow"],
+                captured_at=alignment.get("captured_at", saved.get("captured_at", "unknown time")))
+
+
 def send_calibration_to_board(ser, latest, saved, timeout_s=None, diag_wait_s=None):
     """Sends the arm calibration to phase3_control_loop over UART (mearm_calibration_link; 2026-10-03:
     the real arm uses it at once, no re-flash) and waits for the board's diag line to confirm it (cal_applied
@@ -1602,15 +1630,11 @@ def run_mearm_preview(args):
     # The arm calibration (2026-10-03): captured now unless --skip-calibration, then SENT to the board -- the real arm
     # uses it at once, no re-flash -- and confirmed from the board's diag line. Before R.
     if not skip_calibration:
-        save_calibration_fields(args.calibration_file, capture_calibration_poses(latest))
+        save_arm_calibration(args.calibration_file, capture_calibration_poses(latest))
         print(f"Calibration saved to {args.calibration_file} -- next run can pass --skip-calibration to reuse it.")
-        fresh = load_calibration_file(args.calibration_file)
-        if fresh.get("mearm_alignment") is not None:
-            print("--mearm: a fresh calibration was just captured; the saved MuJoCo alignment belongs to an earlier "
-                  "mount and is not used this run.")
-            fresh = {k: v for k, v in fresh.items() if k != "mearm_alignment"}
-        pathb_cal, baseline_raw, forward_raw, alignment = _mearm_calibration(fresh)
-    send_calibration_to_board(ser, latest, load_calibration_file(args.calibration_file))
+        pathb_cal, baseline_raw, forward_raw, alignment = _mearm_calibration(
+            load_calibration_file(args.calibration_file))
+    send_calibration_to_board(ser, latest, board_calibration(load_calibration_file(args.calibration_file)))
 
     input("\n--mearm: let your arm hang down; after Enter the servos walk back to the start pose: ")
     ser.write(b"R\n")
@@ -1773,7 +1797,7 @@ def main():
     parser.add_argument(
         "--log-file", default=None,
         help="also append all terminal output to this file (tee-style), for sessions too "
-             "long to paste in full",
+             "long to paste in full (not with --mearm)",
     )
     parser.add_argument(
         "--calibration-file", type=Path,
@@ -1804,7 +1828,7 @@ def main():
         "--optional-sensors", default="",
         help="comma-separated subset of {shoulder,elbow,emg} allowed to be absent this run "
              "without crashing (default: empty -- every sensor required, this script's original "
-             "behavior). This is an opt-in relaxation, not real hardware detection: a sensor NOT "
+             "behavior; not with --mearm). This is an opt-in relaxation, not real hardware detection: a sensor NOT "
              "listed here is still assumed present, and this script may still hang/crash if it "
              "actually isn't. 'shoulder' also tells the firmware not to halt on a shoulder wake "
              "failure (same boot-time O<bits> command 'elbow' below uses), AND skips the FORWARD/"
@@ -1824,6 +1848,8 @@ def main():
              "with no MyoWare connected at all, since there's no real signal to calibrate against.",
     )
     args = parser.parse_args()
+    if args.mearm and (args.log_file or args.optional_sensors):
+        parser.error("--log-file and --optional-sensors apply to the humanoid path, not to --mearm")
 
     # Branches to the separate --mearm path before any of the humanoid
     # path's setup below runs; everything from here to the end of main() is
@@ -2008,7 +2034,7 @@ def main():
         if shoulder_optional:
             print("shoulder is optional, so no calibration file is saved (there is no real shoulder calibration to save).")
         else:
-            save_calibration_fields(args.calibration_file, {
+            save_arm_calibration(args.calibration_file, {
                 "captured_at": time.strftime("%Y-%m-%d %H:%M:%S"),
                 "baseline_raw": baseline_raw,
                 "forward_raw": forward_raw,

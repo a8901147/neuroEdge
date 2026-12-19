@@ -26,7 +26,9 @@ Only the new "mearm_alignment" key is written (the prior file is backed up
 first anyway). Every key the humanoid path uses -- baseline_raw, forward_raw,
 left_twist_raw, right_twist_raw, zero_elbow, emg_threshold -- is left exactly
 as it was; this run's own raw captures are stored inside "mearm_alignment".
-run_demo_live.py --mearm uses it automatically when present.
+run_demo_live.py --mearm uses it automatically when present, for the model and
+for the calibration it sends to the board; a fresh calibration in
+run_demo_live.py removes it.
 
 Must run as `mjpython calibrate_mearm_alignment.py` (needs the viewer; same
 main-thread requirement as run_demo_live.py). The board must be running
