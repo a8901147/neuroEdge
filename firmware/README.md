@@ -126,8 +126,10 @@ except the recovery from an IMU fault:
 - *Servos* (servo build only), computed every 10 ticks (100 Hz); TIM3's output-compare preload applies each new pulse
   width at the next 20 ms PWM update, so a servo sees a new command at 50 Hz. Steps: 1€ filter on both raw
   accelerometer vectors → Path B decode → height/reach mapping inside the measured envelope → base hysteresis and slow
-  follow while raising → start-up ramps (`include/edgeneuro/control/`). On an IMU fault nothing is written, so every
-  servo stops where it is; only homing (`R`) still moves.
+  follow while raising → start-up ramps (`include/edgeneuro/control/`). Until a calibration (`C`) arrives after boot,
+  the base, shoulder and elbow hold the start pose. On an IMU fault nothing is written, so every servo stops where it
+  is; only homing (`R`) still moves. A new calibration, or the IMUs' recovery from a fault, restarts the smoothing and
+  sends those three servos back to the slow start-up rate.
 - *UART.* Output is queued (`TxRing<2048>`) and sent one byte whenever the transmitter is free. A line that doesn't fit
   is skipped whole and counted, never sent half.
 
