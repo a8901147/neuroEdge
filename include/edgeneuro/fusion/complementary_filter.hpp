@@ -129,7 +129,7 @@ private:
     // that session's specific sensor mount).
     //
     // Fixed by dropping accel_y from the denominator entirely -- same
-    // simplification accel_roll_angle below already makes (it uses only
+    // simplification accel_roll_angle above already makes (it uses only
     // accel_y/accel_z, ignoring accel_x), which is why roll never had this
     // problem: a plain two-argument atan2(-accel_x, accel_z) carries full
     // sign information in both arguments, so it has the same unrestricted

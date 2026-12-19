@@ -53,7 +53,7 @@ struct ArmCommand {
 };
 
 // Everything phase3_control_loop sends to the four real servos, before each servo's start-up ramp:
-//   shoulder, elbow  real::pulses (Path B -> stretch -> measured angle lines -> measured envelope);
+//   shoulder, elbow  real::pulses (Path B decode -> height_reach -> measured envelope);
 //   base             real::base_pulse (measured range 500..2500 us and direction, 2026-09-28);
 //   claw             grip (0..1) through the measured claw map.
 // cal == nullptr (a calibration that failed validation): base, shoulder and elbow hold rest -- never a guess.

@@ -15,16 +15,18 @@
      IMPORTANT CAVEAT, not yet resolved: the <joint>/<actuator> range=/
      ctrlrange= values below are MeArmPilot's OWN measured numbers, from
      THEIR physical MeArm unit -- not this project's jin-hua clone kit.
-     This project's own real measured ranges are in pulse_us
-     (servo_limit_finder_4ch, base=500-2500/shoulder=1200-2100/
-     elbow=500-1850/claw=1300-1600us, see phase3_control_loop_main.cpp's
-     2026-09-23 comment), and there is no verified pulse-us-to-radian
-     conversion factor for this project's own specific servos/joints to
-     convert those into a matching set of radian ranges here. Until that
-     conversion is established, treat this file's joint ranges as a
-     reasonable stand-in for a PREVIEW tool, not a geometrically accurate
-     twin of this project's own physical arm -- consistent with this
-     model's stated purpose (see the scene comment above).
+     This project's own measured ranges are in pulse_us
+     (servo_limit_finder_4ch: base 500-2500, shoulder 1200-2100, elbow
+     500-1850, claw travel 1300-1600 capped at 1500 in software; see
+     include/edgeneuro/control/mearm_servo_maps.hpp), and the shoulder x
+     elbow combination is limited further by the measured envelope
+     (mearm_envelope_data.hpp). The link angles were measured against the
+     pulses on 2026-09-27 (mearm_pulse_map.py,
+     data/mearm_angles_20260927-133753_signed.json), but this file's joint
+     ranges were not converted from them: treat them as a reasonable
+     stand-in for a PREVIEW tool, not a geometrically accurate twin of this
+     project's own physical arm -- consistent with this model's stated
+     purpose (see the scene comment above).
 
      Renamed from MeArmPilot's own arbitrary Arduino-pin-based actuator
      names (servo_9/servo_7/servo_8/servo_6) to this project's own

@@ -9,11 +9,11 @@
 
 namespace edgeneuro::mearm::real {
 
-// C++ port of tools/mujoco_bridge/mearm_real.py in STRETCH mode (the author's choice, SESSION_LOG 2026-09-27): upper-arm
-// gravity vector + elbow reading -> REAL (shoulder, elbow) servo pulses, always inside the measured safe envelope.
-//   Path B decode -> model shoulder command (spread over the arm's safe shoulder range: "stretch") + the elbow the person
-//   asks for (the model's RELATIVE elbow = the angle between upper arm and forearm; NOT the MuJoCo linkage projection)
-//   -> measured link-angle lines (mearm_angle_data.hpp) -> pulses -> PulseEnvelope.
+// C++ port of tools/mujoco_bridge/mearm_real.py's default mode, height_reach (pulses() below): upper-arm gravity
+// vector + elbow reading -> REAL (shoulder, elbow) servo pulses, always inside the measured safe envelope. The elbow the
+// person asks for is the model's RELATIVE elbow (the angle between upper arm and forearm), NOT the MuJoCo linkage
+// projection. pulses_from_model_ctrl() is the measured link-angle conversion (mearm_angle_data.hpp) of mearm_real.py's
+// geometric and stretch modes; pulses() does not use it.
 // The base is base_pulse() below; the claw is not here (grip -> claw_map).
 
 constexpr float kPi = 3.14159265358979f;

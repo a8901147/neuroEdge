@@ -41,8 +41,9 @@
 
 // --- EMG grip ---
 // Boot threshold in raw ADC counts, used until the PC sends a calibrated "T" line (run_demo_live.py computes it from
-// a relaxed and a clenched recording). It sits above the relaxed level and below a sustained contraction at the
-// MyoWare gain setting of 2026-08-23.
+// a relaxed and a clenched recording). It was set above the relaxed level and below a sustained contraction at the
+// MyoWare gain setting of 2026-08-23. In the README's EMG recordings a grip reached about 1,000-1,550, below it: until
+// a "T" line arrives, a grip at those levels does not close the claw.
 static constexpr float kFallbackThreshold = 2800.0f;
 // The envelope must stay above (below) the threshold this long, without interruption, to grip (release).
 static constexpr float kOnDuration = 0.15f;
@@ -193,7 +194,8 @@ int main(void) {
     float sp = 0.0f; // grip setpoint, updated every tick
 
     // Raw accelerometer vectors (g) in each sensor's own frame: the input of the elbow bend, the health check and
-    // the servo block, and streamed for the PC, which decodes them the same way.
+    // the servo block, and streamed for the PC, which decodes them with its own code (the humanoid path's oblique
+    // decode; --mearm runs mearm_pathb.py's Path B without the board's input filter).
     float elbow_raw_ax = 0.0f;
     float elbow_raw_ay = 0.0f;
     float elbow_raw_az = 0.0f;
