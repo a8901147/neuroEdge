@@ -109,6 +109,19 @@ versions follow [Semantic Versioning](https://semver.org/). What was verified on
     coefficients by the calibration tilts gives 10.8° for a 6.4° tilt, not ~35° for ~16°. The `tilt_azimuth.hpp`
     header no longer says that ISB's Y-X-Y shoulder sequence locks at 90° elevation (a Y-X-Y sequence is singular at
     0° and 180°).
+  - `mearm_real.hpp` and `mearm_drive.hpp` described the shoulder and elbow as driven in `mearm_real.py`'s stretch mode
+    through the measured link-angle lines; `real::pulses` is the height_reach mode, which uses neither.
+  - `phase3_control_loop_main.cpp` said the PC decodes the streamed raw vectors the same way as the board; the humanoid
+    path uses its own oblique decode, and `--mearm` runs Path B without the board's input filter. Its boot EMG
+    threshold, 2800, was said to sit below a sustained contraction; a grip in the README's recordings reached about
+    1,000–1,550.
+  - `servo_startup_ramp.hpp` called the rest pulse and rates placeholders and reasoned from a 1 kHz step; the caller
+    sets them, and the firmware steps the ramps at 100 Hz.
+  - `mearm_scene.xml` said there is no measured pulse-to-angle conversion and pointed to a comment that no longer
+    exists; the link angles were measured on 2026-09-27, though the scene's joint ranges were not converted from them.
+  - `complementary_filter.hpp` pointed to `accel_roll_angle` "below"; it is above.
+  - `firmware/README.md` gave 450–2500 µs as the bare servo's measured limits; they are 400–2550, and
+    `servo_pwm_test` stays 50 µs inside them. The servo limits now give the envelope's shoulder range, 1500–2100.
   - `tilt_azimuth.hpp` and `test_tilt_azimuth.cpp` called the reading opposite REST (tilt 180°) physically
     unreachable; with REST hanging down it is the upper arm straight overhead, at the end of a shoulder's range.
     `tilt_azimuth.hpp` also said the azimuth is undefined only at tilt 0 and is returned as 0 there; it is also

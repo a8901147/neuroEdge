@@ -14,12 +14,13 @@ namespace edgeneuro {
 // slow that. It controls what comes after: the output does not jump from the rest
 // pulse straight to wherever the sensors say the arm should be.
 //
-// Rest pulse and both rates are PLACEHOLDERS until measured on the real arm
-// (SESSION_LOG 2026-09-26); this class only enforces the shape of the motion.
+// The rest pulse and both rates come from the caller (mearm_servo_maps.hpp says how
+// the arm's were chosen); this class only enforces the shape of the motion.
 // Inputs are floats so a NaN target / time step is detectable and simply holds the
-// current pulse. The internal position is a float: at 1 kHz a slow start rate
-// moves well under 1 us per tick, so rounding the state to whole microseconds each
-// tick would stall it completely.
+// current pulse. The internal position is a float: a slow rate can move less than
+// 1 us per step (300 us/s stepped at 1 kHz is 0.3 us), and rounding the state to
+// whole microseconds each step would stall it completely. The firmware steps the
+// ramps at 100 Hz (kServoStepDt in firmware/src/phase3/servo_pwm.hpp).
 class ServoStartupRamp {
 public:
     ServoStartupRamp(unsigned rest_us, unsigned min_us, unsigned max_us, float start_rate_us_per_s,
