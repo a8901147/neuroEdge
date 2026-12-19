@@ -1,7 +1,7 @@
 """Path B, offline default mapping: real sensors -> MeArm model ctrl, from the
 SAVED calibration alone (no new capture needed).
 
-  Path A: sensors -> MuJoCo humanoid arm     (run_demo_live.py --humanoid, untouched)
+  Path A: sensors -> MuJoCo humanoid arm     (run_demo_live.py without --mearm, untouched)
   Path B: sensors -> MuJoCo MeArm arm        (this module + run_demo_live.py --mearm)
 
 Scope (2026-09-25, explicit): get the BIG directions right before the next

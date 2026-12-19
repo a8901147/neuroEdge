@@ -1465,33 +1465,15 @@ def capture_calibration_poses(latest, ignore=()):
 
 
 def run_mearm_preview(args):
-    """--mearm's entry point -- a deliberately SIMPLIFIED live preview
-    against mearm_scene.xml, added 2026-09-24 alongside (not instead of)
-    main()'s existing --humanoid (default) path, which this function
-    never calls into or modifies. See SESSION_LOG.md's 2026-09-24 entry
-    for why this exists (a MuJoCo preview decoupled from the real MEArm's
-    power/wiring flakiness) and why it's simplified rather than reusing
-    100% of main()'s pipeline: elbow's real per-tick value turned out to
-    be simple to replicate exactly (firmware's own elbow field, EMA'd,
-    minus a calibration-time zero_elbow offset -- see main()'s own
-    target_elbow_ctrl line), but shoulder's real value goes through a
-    whole calibration-basis + oblique-decompose pipeline that lives
-    inextricably inside main()'s ~1800-line body. Reimplementing that
-    exactly here risked introducing a subtle divergence between two
-    copies of the same math with no live hardware available this session
-    to verify either one against -- this function DELIBERATELY skips
-    main()'s EMA smoothing and rate-limiting instead (acceptable for a
-    preview tool; makes the arm visibly jumpier tick-to-tick than the
-    real polished pipeline, not wrong-direction-wrong) and reuses
-    oblique_decompose_scaled()/ELBOW_OFFSET/zero_elbow verbatim (the same
-    functions/constants main() itself uses, not reimplemented copies) so
-    the two paths can't silently drift apart on that shared math.
+    """--mearm: a live preview in mearm_scene.xml, beside the humanoid path (the default), which it never calls into.
+    On every physics step the latest upper-arm vector and elbow reading go through mearm_pathb.ctrl_from_sensors():
+    the spherical decode, pole/behind fades and shoulder/elbow linkage projection, with the saved alignment's captures
+    and elbow anchors when calibrate_mearm_alignment.py has made one, else the offline default mapping. Nothing is
+    smoothed or rate-limited here, so the model moves more abruptly than the real arm.
 
-    Since 2026-10-03 it runs the same interactive pose/EMG calibration as
-    the humanoid path (skipped with --skip-calibration /
-    --skip-emg-calibration, which reuse --calibration-file), sends the
-    calibration and EMG threshold to the board, and homes the real arm (R)
-    before following."""
+    It runs the same interactive pose/EMG calibration as the humanoid path (skipped with --skip-calibration /
+    --skip-emg-calibration, which reuse --calibration-file), sends the calibration and EMG threshold to the board,
+    and homes the real arm (R) before following."""
     # 2026-10-03: without --skip-calibration the four poses are captured here (the humanoid path's own
     # calibrate_pose), once the sensors are healthy; with it, the saved calibration is required up front.
     skip_calibration = getattr(args, "skip_calibration", True)
@@ -1499,7 +1481,7 @@ def run_mearm_preview(args):
         sys.exit(f"--mearm --skip-calibration needs a previously-saved calibration, but "
                  f"{args.calibration_file} doesn't exist -- run without --skip-calibration to capture one.")
     def _mearm_calibration(saved):
-        """(pathb_cal, shoulder_basis, baseline_raw, forward_raw, zero_elbow, alignment) from a calibration dict -- exits
+        """(pathb_cal, baseline_raw, forward_raw, alignment) from a calibration dict -- exits
         with the reason if it is unusable (2026-10-03: a function so a fresh capture can be built the same way)."""
         for key in ("baseline_raw", "forward_raw", "left_twist_raw", "zero_elbow"):
             if key not in saved:
@@ -1507,9 +1489,6 @@ def run_mearm_preview(args):
                           f"re-run without --mearm to (re)capture a full calibration.")
         baseline_raw = tuple(saved["baseline_raw"])
         forward_raw = tuple(saved["forward_raw"])
-        left_twist_raw = tuple(saved["left_twist_raw"])
-        zero_elbow = saved["zero_elbow"]
-        shoulder_basis = make_oblique_basis(baseline_raw, forward_raw, left_twist_raw)
         print(f"--mearm: loaded calibration from {args.calibration_file} "
               f"(captured {saved.get('captured_at', 'unknown time')}).")
 
@@ -1549,12 +1528,12 @@ def run_mearm_preview(args):
             print("--mearm: no interactive alignment saved -- using Path B's offline default mapping "
                   "(big directions only). For finer detail run: "
                   "mjpython tools/mujoco_bridge/calibrate_mearm_alignment.py")
-        return pathb_cal, shoulder_basis, baseline_raw, forward_raw, zero_elbow, alignment
+        return pathb_cal, baseline_raw, forward_raw, alignment
 
     import mearm_pathb  # linkage projection is applied on BOTH the aligned and default paths
-    pathb_cal = shoulder_basis = baseline_raw = forward_raw = zero_elbow = alignment = None
+    pathb_cal = baseline_raw = forward_raw = alignment = None
     if skip_calibration:
-        pathb_cal, shoulder_basis, baseline_raw, forward_raw, zero_elbow, alignment = _mearm_calibration(
+        pathb_cal, baseline_raw, forward_raw, alignment = _mearm_calibration(
             load_calibration_file(args.calibration_file))
 
     if not MEARM_SCENE_XML.exists():
@@ -1589,7 +1568,7 @@ def run_mearm_preview(args):
     # own first real IMU read completes (not Python None -- see LatestSample's
     # own comment: raw fields are None only until the FIRST line carrying them
     # arrives at all, then hold whatever value that line had). main()'s
-    # --humanoid path never hits this because its interactive calibration
+    # G1 path never hits this because its interactive calibration
     # prompts (several seconds of holding BASELINE) incidentally guarantee
     # real data has arrived by the time its own oblique_decompose_scaled call
     # runs -- this --mearm path skips that, so it needs an explicit wait
@@ -1630,7 +1609,7 @@ def run_mearm_preview(args):
             print("--mearm: a fresh calibration was just captured; the saved MuJoCo alignment belongs to an earlier "
                   "mount and is not used this run.")
             fresh = {k: v for k, v in fresh.items() if k != "mearm_alignment"}
-        pathb_cal, shoulder_basis, baseline_raw, forward_raw, zero_elbow, alignment = _mearm_calibration(fresh)
+        pathb_cal, baseline_raw, forward_raw, alignment = _mearm_calibration(fresh)
     send_calibration_to_board(ser, latest, load_calibration_file(args.calibration_file))
 
     input("\n--mearm: let your arm hang down; after Enter the servos walk back to the start pose: ")
@@ -1654,7 +1633,7 @@ def run_mearm_preview(args):
             while viewer.is_running():
                 step_start = time.time()
 
-                # Same two checks the --humanoid loop makes (every ~20ms is plenty):
+                # Same two checks the humanoid loop makes (every ~20ms is plenty):
                 # an unplugged adapter must stop the run with a message, and a silent
                 # firmware must be flagged instead of the model freezing unexplained.
                 if step_count % 20 == 0:
@@ -1700,7 +1679,8 @@ def run_mearm_preview(args):
                 if hold_this_step:
                     step_count += 1
                     mujoco.mj_step(model, data)
-                    viewer.sync()
+                    if step_count % 20 == 0:
+                        viewer.sync()
                     wait = model.opt.timestep - (time.time() - step_start)
                     if wait > 0:
                         time.sleep(wait)
@@ -1708,66 +1688,23 @@ def run_mearm_preview(args):
 
                 grip, elbow, shoulder_raw = frame.grip, frame.elbow, frame.shoulder_raw
 
-                # Same zero-vector guard as the wait loop above (defense in
-                # depth -- e.g. a mid-session I2C bus recovery could in
-                # principle report a momentary zero reading again).
-                if shoulder_raw[0] is not None and math.hypot(*shoulder_raw) > 1e-6:
-                    pitch_equiv, roll_equiv = oblique_decompose_scaled(shoulder_basis, shoulder_raw)
-                else:
-                    pitch_equiv, roll_equiv = 0.0, 0.0
-                # Same sign convention as main()'s target_pitch_ctrl/target_roll_ctrl
-                # (see that code's own comment): pitch negated, roll not.
-                shoulder_pitch = clamp(-pitch_equiv, *SHOULDER_PITCH_RANGE)
-                shoulder_roll = clamp(roll_equiv, *SHOULDER_ROLL_RANGE)
-                elbow_ctrl = clamp(ELBOW_OFFSET - (elbow - zero_elbow), *ELBOW_RANGE)
-
-                base_ctrl = rescale(shoulder_roll, *SHOULDER_ROLL_RANGE, *MEARM_BASE_CTRL_RANGE)
-                shoulder_ctrl = rescale(shoulder_pitch, *SHOULDER_PITCH_RANGE, *MEARM_SHOULDER_CTRL_RANGE)
-                # Reversed polarity vs. base/shoulder/claw's rescale calls below
-                # -- MEARM_ELBOW_CTRL_RANGE's low end (0.9946) is this model's
-                # EXTENDED/reaching-out elbow pose and its high end (2.617) is
-                # FOLDED-in, confirmed 2026-09-24 via a real settle-and-measure
-                # test (commanded each end, read back the tcp site's actual
-                # world position -- low end measured further from the base,
-                # high end measured closer). elbow_ctrl's own low end
-                # (ELBOW_RANGE[0]=-1.0472) is real elbow FLEXION (folded), so it
-                # must map to MEARM_ELBOW_CTRL_RANGE's HIGH (folded) end, not
-                # its low end -- swapped here, not in the range constants
-                # themselves, same pattern ServoAngleMap's own "reversed pulse
-                # polarity" test case documents in the firmware C++ version.
-                elbow_mearm_ctrl = rescale(elbow_ctrl, *ELBOW_RANGE,
-                                            MEARM_ELBOW_CTRL_RANGE[1], MEARM_ELBOW_CTRL_RANGE[0])
-                claw_ctrl = rescale(grip, 0.0, 1.0, *MEARM_CLAW_CTRL_RANGE)
-
-                # Measured anchors (calibrate_mearm_alignment.py) supersede the
-                # full-ROM rescale() guesses above whenever they exist -- the
-                # legacy lines stay only as the fallback for a calibration file
-                # that was never aligned. `elbow` here is the same firmware
-                # elbow reading the alignment captured (snapshot()[3]).
-                # Both the aligned and the default path go through mearm_pathb: same
-                # spherical decode, pole/behind fades and shoulder/elbow linkage
-                # projection. The alignment only supplies its own captures (the
-                # Calibration built above), the measured elbow anchors and the claw ends.
+                # The spherical decode, pole/behind fades and shoulder/elbow linkage projection, with the alignment's
+                # captures (the Calibration built above) and elbow anchors when one is saved.
                 base_ctrl, shoulder_ctrl, elbow_mearm_ctrl = mearm_pathb.ctrl_from_sensors(
                     pathb_cal, shoulder_raw, elbow,
                     elbow_anchors=alignment["elbow_anchors"] if alignment is not None else None)
                 if alignment is not None:
                     claw_ctrl = rescale(grip, 0.0, 1.0, alignment["claw_open_ctrl"], alignment["claw_closed_ctrl"])
+                else:
+                    claw_ctrl = rescale(grip, 0.0, 1.0, *MEARM_CLAW_CTRL_RANGE)
 
                 data.ctrl[base_id] = base_ctrl
                 data.ctrl[shoulder_id] = shoulder_ctrl
                 data.ctrl[elbow_id] = elbow_mearm_ctrl
                 data.ctrl[claw_id] = claw_ctrl
 
-                # 2026-09-24: printed periodically (not every tick -- this loop
-                # runs at model.opt.timestep=1ms, would be unreadable) so the
-                # live numbers are actually visible while testing, not guessed
-                # at -- added after a real "shoulder doesn't lift" report with
-                # no way to tell whether shoulder_pitch itself wasn't moving
-                # (calibration/sensitivity issue) vs. it WAS moving but in the
-                # wrong direction (a polarity bug, see kShoulderPulseMap's own
-                # 2026-09-23 comment in phase3_control_loop_main.cpp -- the
-                # exact same open question, independently, on this Python path).
+                # Every 200 steps (0.2 s): the live numbers, to tell a decode that does not move from one that moves
+                # the wrong way.
                 if step_count % 200 == 0:
                     # Upper-arm IMU's raw gravity vector plus its angle from the
                     # SAVED calibration's HANG (baseline_raw) and FORWARD
@@ -1791,14 +1728,16 @@ def run_mearm_preview(args):
                                    f"off-FORWARD={tilt_fwd:5.1f}deg")
                     else:
                         raw_txt = ""
-                    print(f"shoulder_pitch={shoulder_pitch:+.3f} shoulder_roll={shoulder_roll:+.3f} "
-                          f"elbow_ctrl={elbow_ctrl:+.3f} grip={grip:.2f}  ->  mearm "
+                    print(f"elbow={elbow:+.3f} grip={grip:.2f}  ->  mearm "
                           f"base={base_ctrl:+.3f} shoulder={shoulder_ctrl:+.3f} "
                           f"elbow={elbow_mearm_ctrl:+.3f} claw={claw_ctrl:+.3f}{raw_txt}")
                 step_count += 1
 
                 mujoco.mj_step(model, data)
-                viewer.sync()
+                # Redrawn every 20 physics steps (20 ms at this scene's 1 ms timestep), like the humanoid loop: see its
+                # comment above `viewer.sync()` for what syncing every step did to that loop's pacing.
+                if step_count % 20 == 0:
+                    viewer.sync()
 
                 time_until_next_step = model.opt.timestep - (time.time() - step_start)
                 if time_until_next_step > 0:
@@ -1824,11 +1763,9 @@ def main():
     parser.add_argument("--baud", type=int, default=DEFAULT_BAUD)
     parser.add_argument(
         "--mearm", action="store_true",
-        help="preview against mearm_scene.xml (the physical MEArm digital twin) instead of "
-             "the humanoid arm+hand scene -- a SEPARATE, simplified code path (see "
-             "run_mearm_preview()'s own docstring for what's simplified and why), added "
-             "purely additively: this flag's absence (the default) runs the exact same "
-             "--humanoid behavior this script has always had, unchanged. Runs the same "
+        help="preview against mearm_scene.xml (a MeArm model, not a copy of the physical arm) instead of "
+             "the humanoid arm+hand scene -- a separate code path (see run_mearm_preview()'s "
+             "docstring); without this flag the humanoid path runs. Runs the same "
              "pose/EMG calibration as the humanoid path unless --skip-calibration / "
              "--skip-emg-calibration, sends the calibration and EMG threshold to the board, "
              "then homes the real arm's servos (R) after you let the arm hang.",
@@ -1888,10 +1825,9 @@ def main():
     )
     args = parser.parse_args()
 
-    # Branches to the separate, simplified --mearm path BEFORE any of the
-    # existing --humanoid (default) setup below runs -- see --mearm's own
-    # help text and run_mearm_preview()'s docstring. Everything from here
-    # to the end of main() is the ORIGINAL --humanoid behavior, untouched.
+    # Branches to the separate --mearm path before any of the humanoid
+    # path's setup below runs; everything from here to the end of main() is
+    # the humanoid path.
     if args.mearm:
         run_mearm_preview(args)
         return

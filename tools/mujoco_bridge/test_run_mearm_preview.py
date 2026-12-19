@@ -6,7 +6,7 @@ of bug unit tests can't: wiring mistakes in the glue (wrong variable, name
 only defined on one branch, a wait that never ends) -- several of which this
 function already hit on real hardware.
 
-(That --humanoid stays untouched is verified by hand with `git diff HEAD`
+(That the humanoid path stays untouched is verified by hand with `git diff HEAD`
 when the change is made, NOT by a permanent test: a "no removed lines vs
 HEAD" test would go red the moment anyone legitimately retunes a Path A
 constant, which is exactly the kind of test-fights-retuning this project
@@ -94,6 +94,7 @@ class FakeViewer:
     def __init__(self, ticks, frames=None):
         self.ticks = ticks
         self.frames = frames          # optional shared [count]: lets a fake port follow the SAME clock as the loop
+        self.syncs = 0
 
     def is_running(self):
         self.ticks -= 1
@@ -102,7 +103,7 @@ class FakeViewer:
         return self.ticks > 0
 
     def sync(self):
-        pass
+        self.syncs += 1
 
     def __enter__(self):
         return self
@@ -125,7 +126,8 @@ def run_preview(line, saved, ticks=800, serial_factory=None, events=None, skip_e
 
     def fake_launch(model, data):
         captured["model"], captured["data"] = model, data
-        return FakeViewer(ticks, frames)
+        captured["viewer"] = FakeViewer(ticks, frames)
+        return captured["viewer"]
 
     out = io.StringIO()
     events = events if events is not None else []
@@ -170,6 +172,7 @@ def run_preview(line, saved, ticks=800, serial_factory=None, events=None, skip_e
     m, d = captured["model"], captured["data"]
     ctrl = {n: float(d.ctrl[m.actuator(n).id]) for n in ("base", "shoulder", "elbow", "claw")}
     run_preview.last_calibration = json.loads(calib.read_text())
+    run_preview.last_viewer = captured["viewer"]
     return ctrl, out.getvalue()
 
 
@@ -868,6 +871,24 @@ class RobustnessToBadInputTest(unittest.TestCase):
         self.assertEqual(out.count("[STALE]"), 1, out)
         self.assertEqual(out.count("[OK]"), 1, out)
         self.assertLess(out.index("[STALE]"), out.index("[OK]"))
+
+
+
+class ViewerPacingTest(unittest.TestCase):
+    """The window is redrawn every 20 physics steps, as the humanoid loop does, not after every 1 ms step."""
+
+    def test_the_viewer_is_synced_once_every_20_steps(self):
+        run_preview(uart_line(fx.FORWARD, fx.STRAIGHT), fx.SAVED_9_13, ticks=401)
+        self.assertEqual(run_preview.last_viewer.syncs, 20)
+
+    def test_a_held_pose_is_synced_at_the_same_pace(self):
+        frames = [0]
+        real_plausible = rdl.sensor_health.plausible
+        # implausible from the first frame on (after the preflight), so every step takes the hold branch
+        with mock.patch.object(rdl.sensor_health, "plausible", lambda v: frames[0] == 0 and real_plausible(v)):
+            _ctrl, out = run_preview(uart_line(fx.FORWARD, fx.STRAIGHT), fx.SAVED_9_13, ticks=401, frames=frames)
+        self.assertNotIn("->  mearm", out)                     # no step followed the arm
+        self.assertEqual(run_preview.last_viewer.syncs, 20)
 
 
 if __name__ == "__main__":

@@ -348,7 +348,7 @@ def run_flow(state, latest, args):
         backup = calib_path.with_name(calib_path.name + time.strftime(".bak-%Y%m%d-%H%M%S"))
         shutil.copy2(calib_path, backup)
         print(f"Previous calibration file backed up to {backup.name}")
-    # Path A (--humanoid) owns baseline_raw/forward_raw/left_twist_raw/
+    # Path A (the humanoid path) owns baseline_raw/forward_raw/left_twist_raw/
     # right_twist_raw/zero_elbow/captured_at in this file: NOT touched here
     # (explicit instruction 2026-09-25 -- the humanoid path must stay exactly
     # as it was). This run's own raw captures live INSIDE mearm_alignment
@@ -428,7 +428,8 @@ def main():
                 print("model ctrl: base={:+.3f} shoulder={:+.3f} elbow={:+.3f} claw={:+.3f}".format(*ctrl))
             step_count += 1
             mujoco.mj_step(model, data)
-            viewer.sync()
+            if step_count % 20 == 0:         # every 20 ms, as run_demo_live.py's loops redraw
+                viewer.sync()
             wait = model.opt.timestep - (time.time() - step_start)
             if wait > 0:
                 time.sleep(wait)
