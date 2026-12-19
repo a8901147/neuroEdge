@@ -4,6 +4,7 @@
 // command is that same pose (9/13 calibration: hanging + straight elbow = 1500/1500/1500), so nothing jumps.
 #include <catch2/catch_test_macros.hpp>
 
+#include "edgeneuro/control/home_line.hpp"
 #include "edgeneuro/control/mearm_drive.hpp"
 #include "edgeneuro/control/mearm_joint_step.hpp"
 #include "edgeneuro/control/mearm_servo_maps.hpp"
@@ -112,4 +113,21 @@ TEST_CASE("homing: it is not done until EVERY servo, the claw too, is at the sta
     a.step(h, claw_only);
     REQUIRE(h.active());                                                  // the claw is still on its way back
     REQUIRE(a.k < 1500u);
+}
+
+TEST_CASE("R starts homing only as a whole line, not as an R among other bytes", "[mearm][homing]") {
+    auto homes = [](const char* bytes) {
+        edgeneuro::home_line::Parser p;
+        int n = 0;
+        for (; *bytes; ++bytes) n += p.feed(static_cast<uint8_t>(*bytes)) ? 1 : 0;
+        return n;
+    };
+    CHECK(homes("R\n") == 1);
+    CHECK(homes("R\r\n") == 1);
+    CHECK(homes("T1876,1523\nR\n") == 1);   // after another command's line
+    CHECK(homes("R\nR\n") == 2);
+    CHECK(homes("T18R6\n") == 0);            // inside a damaged T line
+    CHECK(homes("xR\n") == 0);
+    CHECK(homes("RR\n") == 0);
+    CHECK(homes("R") == 0);                   // not without its line end
 }
