@@ -130,10 +130,14 @@ class FirmwareAgreesWithPythonTest(unittest.TestCase):
         # channel order (user-defined, bottom-to-top): CCR1 base, CCR2 shoulder, CCR3 elbow, CCR4 claw. The values come from
         # edgeneuro::mearm::drive::command (host-tested in tests/test_mearm_drive.cpp), not from ad-hoc maps in main()
         # (2026-09-28: shoulder and elbow step TOGETHER through mearm::joint_step, so every tick stays inside the envelope)
-        expected = {1: ("ramps\\.base", "base"), 4: ("ramps\\.claw", "claw")}
-        for ch, (ramp, field) in expected.items():
+        expected = {1: ("ramps\\.base", "base", "base_us"), 4: ("ramps\\.claw", "claw", "claw_us")}
+        for ch, (ramp, field, var) in expected.items():
             with self.subTest(ch):
-                self.assertRegex(PHASE3, rf"TIM3->CCR{ch}\s*=\s*{ramp}\.step\(\s*static_cast<float>\(\s*cmd\.{field}\s*\)")
+                self.assertRegex(PHASE3, rf"{var}\s*=\s*{ramp}\.step\(\s*static_cast<float>\(\s*cmd\.{field}\s*\)")
+                self.assertRegex(PHASE3, rf"TIM3->CCR{ch}\s*=\s*{var};")
+        # UDIS holds only the four writes, computed before it (a longer window could keep skipping the same update)
+        self.assertRegex(PHASE3, r"TIM3->CR1 \|= TIM_CR1_UDIS;\s*TIM3->CCR1 = base_us;\s*TIM3->CCR2 = se\.shoulder;\s*"
+                                 r"TIM3->CCR3 = se\.elbow;\s*TIM3->CCR4 = claw_us;\s*TIM3->CR1 &= ~TIM_CR1_UDIS;")
         # R (2026-10-03): received over UART, handed to Homing, and the command the servos get passes through it
         self.assertRegex(PHASE3, r"if \(b == \(uint8_t\)'R'\) \{\s*(//[^\n]*\n\s*)*g_home_requested = true;")
         self.assertRegex(PHASE3, r"homing\.request\(ramps\);")
