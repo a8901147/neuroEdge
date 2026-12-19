@@ -88,8 +88,8 @@ inline ArmCommand only(ArmCommand c, unsigned mask) {
 
 // "R" (2026-10-03): run_demo_live.py --mearm asks the person to let the arm hang and, on Enter, sends R. request()
 // puts every ramp back into its slow start-up rate; apply() then commands the start pose (the rest pulses) -- ignoring
-// the sensors and any sensor hold, the start pose being known-safe -- until all four servos are exactly there, and from
-// then on passes the arm's own command through again, the ramps re-armed so that following starts slowly too.
+// the sensors and any sensor hold, since the start pose does not use them -- until all four servos are exactly there,
+// and from then on passes the arm's own command through again, the ramps re-armed so that following starts slowly too.
 // Ramps: anything with .base/.shoulder/.elbow/.claw ServoStartupRamp members.
 class Homing {
 public:

@@ -83,7 +83,7 @@ TEST_CASE("homing: once at the start pose it follows the arm again, starting slo
     REQUIRE(a.b - at_rest <= static_cast<unsigned>(M::kStartRateUsPerS * kDt) + 1u);   // ...slowly
 }
 
-TEST_CASE("homing ignores a sensor hold: the start pose is known-safe, it does not depend on the sensors", "[mearm][homing]") {
+TEST_CASE("homing ignores a sensor hold: the start pose does not depend on the sensors", "[mearm][homing]") {
     D::Homing h;
     Arm a;
     for (int i = 0; i < 3000; ++i) a.step(h, somewhere());

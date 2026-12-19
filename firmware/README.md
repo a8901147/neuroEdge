@@ -113,12 +113,14 @@ ST-Link still goes through the bootloader.
 `src/phase3_control_loop_main.cpp` holds the loop; its hardware modules are in `src/phase3/` (`host_link.hpp`: UART
 and the PC's commands, `emg_adc.hpp`, `mpu6050_i2c.hpp`, `servo_pwm.hpp`, `board.hpp`).
 
-**Main loop.** TIM2 triggers ADC1 every 1 ms; each conversion is one tick. The loop never blocks:
+**Main loop.** TIM2 triggers ADC1 every 1 ms; each conversion is one tick. Nothing in the loop waits for the hardware,
+except the recovery from an IMU fault:
 
 - *IMUs.* A 14-byte MPU6050 read takes ~1.5–2 ms at 100 kHz, longer than a tick, so `ImuReader` splits it into explicit
-  states and checks one hardware flag per call, alternating between the two sensors. A stuck bus is cleared the I2C way
-  (UM10204 §3.1.16: up to nine SCL pulses, then STOP), and a sensor that recovers from a fault is woken again.
-  `PWR_MGMT_1` is read back once a second, so a sensor that lost power and came back asleep is caught.
+  states and checks one hardware flag per call, alternating between the two sensors. A read stuck for more than 50 ms
+  makes the loop clear the bus the I2C way (UM10204 §3.1.16: up to nine SCL pulses, then STOP), and a sensor that
+  recovers from a fault is woken again. Both block (a busy-wait, then register writes), so the loop misses ticks while
+  it recovers. `PWR_MGMT_1` is read back once a second, so a sensor that lost power and came back asleep is caught.
 - *EMG.* EMA (α = 0.1) → `GripStateMachine` (on threshold, lower release threshold, 0.15 s debounce each way) →
   `SlewRateLimiter`.
 - *Servos* (servo build only), computed every 10 ticks (100 Hz); TIM3's output-compare preload applies each new pulse
