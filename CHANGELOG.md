@@ -55,6 +55,12 @@ versions follow [Semantic Versioning](https://semver.org/). What was verified on
   only.
 
 ### Fixed
+- `firmware/README.md` and PRD R3 no longer say the main loop never blocks: after a read stuck for more than 50 ms,
+  the I2C bus clear and the sensor wake-up block it (PRD §7).
+- PRD and `mearm_drive.hpp` no longer call the start pose known-safe. It was picked by eye; its shoulder/elbow pair is
+  inside the measured envelope, which `mearm_servo_maps.hpp` now says.
+- PRD's reason for dropping a gyro-based base (gyro noise while gripping ~100× the noise at rest) was measured before
+  the 5 Hz DLPF; it now says so, and that the comparison needs repeating.
 - `run_demo_live.py`'s serial reader no longer stops on a line broken mid-number (`0.0000.0`): such a line does not
   match and is printed as `[FW]`; before, `float()` raised in the reader thread and the app then reported no data
   from the board.
@@ -117,6 +123,9 @@ versions follow [Semantic Versioning](https://semver.org/). What was verified on
     (`data/shoulder_calibration_golden_2026-09-13.json` is committed), that its synthetic FORWARD and LEFT_TWIST are
     ~55° apart (they are 39° apart), and that it exercises what actually runs live (it calls the real functions but
     copies the loop that wires them). It also listed the EMA smoothing after the decode; it runs before.
+- `check_hardware_ready.py --live-check` flashed `firmware/build`, which does not drive the servos, so after the check
+  the arm stayed still. It now names the build it flashed and says when that build does not drive the servos, and
+  `--build-dir firmware/build-servos` flashes the servo build.
 
 ## [1.4.1] — 2026-10-10
 
