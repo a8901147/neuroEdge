@@ -740,6 +740,9 @@ class LatestSample:
         return stale, port_error
 
 
+MAX_LINE_BYTES = 4096   # well above the firmware's longest line (kDiagLineMax in host_link.hpp)
+
+
 def split_lines(buf, chunk):
     """Appends `chunk` to `buf`, splits out every complete \\r\\n-terminated
     line, and returns (lines, remaining_buf). A chunk boundary landing
@@ -751,12 +754,16 @@ def split_lines(buf, chunk):
     a corrupted byte from a real wire glitch doesn't crash the reader.
     Extracted 2026-09-06 from reader_thread_main's inline buffer handling
     so this exact behavior has its own test, independent of needing a real
-    or mocked serial port."""
+    or mocked serial port. Bytes with no line end (a wrong baud rate, other
+    firmware) are kept only up to MAX_LINE_BYTES, so the buffer stays
+    bounded."""
     buf = buf + chunk
     lines = []
     while b"\r\n" in buf:
         raw, buf = buf.split(b"\r\n", 1)
         lines.append(raw.decode("utf-8", errors="ignore"))
+    if len(buf) > MAX_LINE_BYTES:
+        buf = buf[-MAX_LINE_BYTES:]
     return lines, buf
 
 
@@ -898,19 +905,33 @@ def capture_emg_window(latest, seconds, tail_seconds, label, verbose=True):
     """Records (t, emg_min, emg_max) from the live stream (EMG_RAW_RE,
     already flowing unconditionally -- no firmware cooperation needed to
     capture this, same as shoulder calibration's raw_shoulder_ax/ay/az)
-    for `seconds`, printing progress like _calibrate_pose's
-    _capture_window does for shoulder, but only returns the samples within
-    the last `tail_seconds` -- a real relax->clench (or clench->relax)
-    transition takes real physical time, and the early part of the window
-    is that transition, not the settled state (same RECORD_SECONDS/
-    SETTLE_TAIL_SECONDS reasoning _calibrate_pose already uses)."""
+    for `seconds`, printing progress like capture_window does for the
+    shoulder, but only returns the samples within the last `tail_seconds`
+    -- a real relax->clench (or clench->relax) transition takes real
+    physical time, and the early part of the window is that transition,
+    not the settled state (same RECORD_SECONDS/SETTLE_TAIL_SECONDS
+    reasoning capture_window uses).
+
+    Each line is taken once (a new line moves last_update_monotonic): the
+    loop polls about three times as fast as the board sends. Returns None
+    if no line arrives for STALE_AFTER_SECONDS during the window: the last
+    sample, repeated, would look like a perfectly steady signal."""
     samples = []
     t_start = time.monotonic()
     deadline = t_start + seconds
     last_print_t = -1.0
+    seen = None
     while time.monotonic() < deadline:
+        stale, port_error = latest.status()
+        if port_error is not None:
+            sys.exit(f"\nserial port failed: {port_error}\n"
+                     f"(the USB-serial adapter was likely unplugged -- restart after reconnecting)")
+        if stale:
+            return None
+        stamp = latest.last_update_monotonic
         emin, emax = latest.snapshot_emg_raw()
-        if emin is not None:
+        if emin is not None and stamp != seen:
+            seen = stamp
             t = time.monotonic() - t_start
             samples.append((t, emin, emax))
             if verbose and t - last_print_t >= 0.3:
@@ -1082,12 +1103,32 @@ def calibrate_emg_threshold(ser, latest, interactive=True):
               "(check that the MyoWare is connected and the firmware is running).")
         return None
 
+    def record_again():
+        if not interactive:
+            return False
+        answer = input("Press Enter to record both phases again, or type s and Enter to skip: ")
+        if answer.strip().lower() == "s":
+            print("EMG calibration skipped.")
+            return False
+        return True
+
+    def stopped_sending(tail):
+        if tail:
+            return False
+        print("The board stopped sending during the recording, so it was discarded. Nothing was sent: the board "
+              "keeps its current threshold.")
+        return True
+
     while True:
         if interactive:
             print("Relax your arm completely. Press Enter when ready.")
             input()
         print(f"Recording (about {EMG_RECORD_SECONDS:.1f} s, stay relaxed)...")
         relaxed_tail = capture_emg_window(latest, EMG_RECORD_SECONDS, EMG_SETTLE_TAIL_SECONDS, "relaxed")
+        if stopped_sending(relaxed_tail):
+            if record_again():
+                continue
+            return None
         relaxed_mean, relaxed_std = emg_mean_std([s[2] for s in relaxed_tail])
         threshold = int(round(relaxed_mean + EMG_THRESHOLD_K * relaxed_std))
 
@@ -1096,6 +1137,10 @@ def calibrate_emg_threshold(ser, latest, interactive=True):
             input()
         print(f"Recording (about {EMG_RECORD_SECONDS:.1f} s, keep gripping)...")
         contracted_tail = capture_emg_window(latest, EMG_RECORD_SECONDS, EMG_SETTLE_TAIL_SECONDS, "gripping")
+        if stopped_sending(contracted_tail):
+            if record_again():
+                continue
+            return None
         contracted_mean, contracted_std = emg_mean_std([s[2] for s in contracted_tail])
         contracted_level, _ = emg_mean_std(emg_window_midpoints(contracted_tail))
 
@@ -1114,11 +1159,7 @@ def calibrate_emg_threshold(ser, latest, interactive=True):
         print(f"The grip's level ({contracted_level:.0f}, window midpoints) did not exceed the threshold ({threshold}), "
               f"so the board could not grip with it. Grip harder, check the electrodes, or relax fully in the first "
               f"phase. Nothing was sent: the board keeps its current threshold.")
-        if not interactive:
-            return None
-        answer = input("Press Enter to record both phases again, or type s and Enter to skip: ")
-        if answer.strip().lower() == "s":
-            print("EMG calibration skipped.")
+        if not record_again():
             return None
 
     release = emg_release_threshold(relaxed_mean, threshold)
@@ -1283,13 +1324,22 @@ def capture_window(latest, ignore=(), seconds=None, tail_seconds=None):
     t_start = time.monotonic()
     deadline = t_start + seconds
     last_print_t = -1.0
+    seen = None    # each line is taken once (a new line moves last_update_monotonic); the loop polls faster
     while time.monotonic() < deadline:
+        stamp = latest.last_update_monotonic
         raw = latest.snapshot_shoulder_raw()
         # 2026-09-28: a reading no live sensor can produce voids this recording (a frozen value LOOKS valid -- the
         # 2026-09-27 calibration saved exactly that): warn, wait for healthy sensors, then record this pose again.
+        # So does a link that went quiet: it keeps returning its last sample, which looks valid too.
         _bad = sensor_health.implausible_problems(raw, latest.snapshot_elbow_raw(), ignore=ignore)
-        if _bad:
-            print("\n" + sensor_health.format_warning(sensor_health.Report(False, _bad))
+        _stale, port_error = latest.status()
+        if port_error is not None:                      # an unplugged adapter: its last sample must not be recorded
+            sys.exit(f"\nserial port failed: {port_error}\n"
+                     f"(the USB-serial adapter was likely unplugged -- restart after reconnecting)")
+        if _bad or _stale:
+            problem = (sensor_health.format_warning(sensor_health.Report(False, _bad)) if _bad else
+                       f"No line from the board for over {STALE_AFTER_SECONDS} s.")
+            print("\n" + problem
                   + "\n   This recording is discarded; the pose will be re-recorded once the sensors recover.")
             wait_until_sensors_healthy(latest, ignore=ignore)
             print("  Sensors recovered; re-recording this pose. Hold the pose.")
@@ -1298,7 +1348,8 @@ def capture_window(latest, ignore=(), seconds=None, tail_seconds=None):
             deadline = t_start + seconds
             last_print_t = -1.0
             continue
-        if raw[0] is not None:
+        if raw[0] is not None and stamp != seen:
+            seen = stamp
             t = time.monotonic() - t_start
             samples.append((t, raw, latest.snapshot()[3]))
             if t - last_print_t >= 0.5:

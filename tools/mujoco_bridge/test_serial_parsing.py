@@ -16,8 +16,10 @@ Usage:
 import contextlib
 import io
 import sys
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import run_demo_live as rdl  # noqa: E402
@@ -91,6 +93,17 @@ class SplitLinesTest(unittest.TestCase):
         lines, buf = rdl.split_lines(b"existing", b"")
         self.assertEqual(lines, [])
         self.assertEqual(buf, b"existing")
+
+    def test_bytes_without_a_line_end_stay_bounded(self):
+        # a wrong baud rate or other firmware: no \r\n ever arrives, and the buffer must not grow without limit
+        buf = b""
+        for _ in range(100):
+            lines, buf = rdl.split_lines(buf, b"\xaa" * 1000)
+            self.assertEqual(lines, [])
+        self.assertLessEqual(len(buf), rdl.MAX_LINE_BYTES)
+        lines, buf = rdl.split_lines(buf, b"\r\ntick=1\r\n")
+        self.assertEqual(lines[-1], "tick=1")
+        self.assertEqual(buf, b"")
 
 
 class LineRegexRobustnessTest(unittest.TestCase):
@@ -252,6 +265,173 @@ class OneLineOneFrameTest(unittest.TestCase):
         reader.join(2.0)
         frame = frames[0]
         self.assertIn((frame.shoulder_raw[0], frame.elbow_raw[0], frame.elbow), [(0.1, 0.2, 0.3), (0.7, 0.8, 0.9)])
+
+
+
+class QuietLink:
+    """A LatestSample stand-in whose lines arrive on a script: line n (a dict of fields) is current from poll n until
+    the next one; None stands for no line arriving (stale)."""
+
+    def __init__(self, lines):
+        self.lines, self.polls = lines, 0
+        self.last_update_monotonic = 0
+
+    def _current(self):
+        i = min(self.polls, len(self.lines) - 1)
+        return self.lines[i]
+
+    def status(self):
+        self.polls += 1
+        line = self._current()
+        if line is not None:
+            self.last_update_monotonic = line["n"]
+        return line is None, None
+
+    def snapshot_emg_raw(self):
+        line = self._current() or {}
+        return line.get("emg_min"), line.get("emg_max")
+
+
+class QuietLinkDuringCalibrationTest(unittest.TestCase):
+    """A link that goes quiet keeps returning its last sample, which looks valid: a calibration must not record it."""
+
+    def test_each_emg_line_is_recorded_once(self):
+        # three polls per line, as the 100 Hz loop sees a ~34 lines/s stream
+        lines = [{"n": n, "emg_min": 1000 + n, "emg_max": 1100 + n} for n in range(40) for _ in range(3)]
+        with contextlib.redirect_stdout(io.StringIO()):
+            tail = rdl.capture_emg_window(QuietLink(lines), seconds=0.6, tail_seconds=10.0, label="relaxed")
+        values = [s[2] for s in tail]
+        self.assertGreater(len(values), 5)
+        self.assertEqual(len(values), len(set(values)))
+
+    def test_an_emg_window_with_a_quiet_link_is_void(self):
+        lines = [{"n": n, "emg_min": 1000, "emg_max": 1100} for n in range(5)] + [None]
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertIsNone(rdl.capture_emg_window(QuietLink(lines), seconds=0.6, tail_seconds=10.0,
+                                                     label="relaxed"))
+
+    def test_a_void_emg_window_sends_no_threshold(self):
+        class Port:
+            written = []
+
+            def write(self, data):
+                self.written.append(data)
+        port = Port()
+        latest = types.SimpleNamespace(snapshot_emg_raw=lambda: (1000, 1100))
+        out = io.StringIO()
+        with mock.patch.object(rdl, "capture_emg_window", lambda *a, **k: None), contextlib.redirect_stdout(out):
+            self.assertIsNone(rdl.calibrate_emg_threshold(port, latest, interactive=False))
+        self.assertEqual(port.written, [])
+        self.assertIn("stopped sending", out.getvalue())
+
+    def test_a_pose_recording_interrupted_by_a_quiet_link_is_recorded_again(self):
+        class Arm:
+            stale = False
+            vector = (1.0, 0.0, 0.0)
+
+            @property
+            def last_update_monotonic(self):
+                return rdl.time.monotonic()                         # a new line on every poll
+
+            def status(self):
+                return self.stale, None
+
+            def snapshot_shoulder_raw(self):
+                return self.vector
+
+            def snapshot_elbow_raw(self):
+                return (0.0, 0.0, 1.0)
+
+            def snapshot(self):
+                return (0.0, 0.0, 0.0, 0.5)
+        arm = Arm()
+        started = rdl.time.monotonic()
+
+        def go_quiet_then_back(*_a, **_k):
+            arm.stale, arm.vector = False, (0.0, 1.0, 0.0)          # the board is back, the arm in its pose
+
+        real_sleep = rdl.time.sleep
+
+        def sleep(s):
+            if rdl.time.monotonic() - started > 0.1 and arm.vector == (1.0, 0.0, 0.0):
+                arm.stale = True                                    # the link goes quiet mid-recording
+            real_sleep(s)
+        out = io.StringIO()
+        with mock.patch.object(rdl, "wait_until_sensors_healthy", go_quiet_then_back), \
+                mock.patch.object(rdl.time, "sleep", sleep), contextlib.redirect_stdout(out):
+            raw_avg, _elbow = rdl.capture_window(arm, seconds=0.3, tail_seconds=0.2)
+        self.assertIn("recording is discarded", out.getvalue())
+        self.assertEqual(raw_avg, (0.0, 1.0, 0.0))                 # nothing from before the gap
+
+    def test_a_port_that_fails_mid_recording_ends_the_tool_before_its_last_sample_is_used(self):
+        # the link is not stale yet, but the port is gone: its last sample would be averaged into the pose
+        arm = types.SimpleNamespace(status=lambda: (False, "device disconnected"), last_update_monotonic=0.0,
+                                    snapshot_shoulder_raw=lambda: (1.0, 0.0, 0.0),
+                                    snapshot_elbow_raw=lambda: (0.0, 0.0, 1.0),
+                                    snapshot=lambda: (0.0, 0.0, 0.0, 0.5))
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as cm:
+            rdl.capture_window(arm, seconds=0.3, tail_seconds=0.2)
+        self.assertIn("serial port failed", str(cm.exception.code))
+
+    def test_each_pose_line_is_recorded_once(self):
+        # two poses on alternate lines, the second polled three times per line: counted per poll, the average would
+        # lean toward it (x ~0.27 instead of 0.5)
+        class Arm:
+            lines = [n for n in range(400) for _ in range(1 if n % 2 == 0 else 3)]
+            i = -1
+
+            @property
+            def last_update_monotonic(self):
+                self.i = min(self.i + 1, len(self.lines) - 1)
+                return self.lines[self.i]
+
+            def snapshot_shoulder_raw(self):
+                return (1.0, 0.0, 0.0) if self.lines[self.i] % 2 == 0 else (0.0, 1.0, 0.0)
+
+            def snapshot_elbow_raw(self):
+                return (0.0, 0.0, 1.0)
+
+            def status(self):
+                return False, None
+
+            def snapshot(self):
+                return (0.0, 0.0, 0.0, 0.5)
+        with contextlib.redirect_stdout(io.StringIO()):
+            raw_avg, _elbow = rdl.capture_window(Arm(), seconds=0.3, tail_seconds=10.0)
+        self.assertAlmostEqual(raw_avg[0], 0.5, delta=0.1)
+
+
+class GripOnlyStartTest(unittest.TestCase):
+    """run_demo_live_grip_only.py: with no IMU answering, the board halts at boot unless it reads "O3" in its first
+    ~300 ms, so with --no-imu the demo keeps sending it while it waits for data. Never without the flag: on a board
+    whose IMUs are wired, O3 would turn off the IMU fault stop until the next reset."""
+
+    def setUp(self):
+        import run_demo_live_grip_only
+        self.demo = run_demo_live_grip_only
+
+    def test_o3_is_sent_until_data_arrives(self):
+        written = []
+        snapshots = iter([(0.0, 0, None, None, False)] * 3 + [(0.0, 0, 1000, 1100, True)])
+        latest = types.SimpleNamespace(snapshot=lambda: next(snapshots))
+        port = types.SimpleNamespace(write=written.append)
+        self.assertTrue(self.demo.wait_for_data(port, latest, timeout_s=5.0, send_o3=True))
+        self.assertEqual(written, [b"O3\n"] * 3)
+
+    def test_without_no_imu_nothing_is_sent(self):
+        written = []
+        snapshots = iter([(0.0, 0, None, None, False)] * 3 + [(0.0, 0, 1000, 1100, True)])
+        latest = types.SimpleNamespace(snapshot=lambda: next(snapshots))
+        port = types.SimpleNamespace(write=written.append)
+        self.assertTrue(self.demo.wait_for_data(port, latest, timeout_s=5.0))
+        self.assertEqual(written, [])
+
+    def test_it_gives_up_without_data(self):
+        written = []
+        latest = types.SimpleNamespace(snapshot=lambda: (0.0, 0, None, None, False))
+        port = types.SimpleNamespace(write=written.append)
+        self.assertFalse(self.demo.wait_for_data(port, latest, timeout_s=0.25, send_o3=True))
+        self.assertGreaterEqual(len(written), 2)
 
 
 if __name__ == "__main__":

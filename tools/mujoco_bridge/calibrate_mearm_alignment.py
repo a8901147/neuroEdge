@@ -433,6 +433,7 @@ def main():
             wait = model.opt.timestep - (time.time() - step_start)
             if wait > 0:
                 time.sleep(wait)
+    ser.close()   # closing the window ends the tool; the reader thread stops with the port
 
 
 if __name__ == "__main__":
