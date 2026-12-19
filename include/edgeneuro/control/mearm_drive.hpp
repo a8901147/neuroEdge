@@ -56,7 +56,7 @@ struct ArmCommand {
 //   shoulder, elbow  real::pulses (Path B decode -> height_reach -> measured envelope);
 //   base             real::base_pulse (measured range 500..2500 us and direction, 2026-09-28);
 //   claw             grip (0..1) through the measured claw map.
-// cal == nullptr (a calibration that failed validation): base, shoulder and elbow hold rest -- never a guess.
+// cal == nullptr (no calibration received since boot): base, shoulder and elbow hold rest -- never a guess.
 // sensors_ok (edgeneuro::ImuHealth, 2026-09-28) is REQUIRED on purpose -- no default, so no caller can skip the check:
 // false sets `hold`, and the caller must then leave every servo where it is (stop, do not move anywhere).
 // reach: the base's comfortable reach (make_compiled_base_reach); nullptr = the default (unchanged) mapping.
@@ -84,6 +84,15 @@ inline ArmCommand only(ArmCommand c, unsigned mask) {
     if (!(mask & kElbowBit)) c.elbow = kElbowRestUs;
     if (!(mask & kClawBit)) c.claw = kClawRestUs;
     return c;
+}
+
+// Puts the base, shoulder and elbow ramps back into their slow start-up rate (phase3_control_loop does this when a new
+// calibration is applied or the IMUs recover from a fault). The claw follows the grip, which neither changes.
+template <class Ramps>
+void rearm_arm(Ramps& r) {
+    r.base.rearm();
+    r.shoulder.rearm();
+    r.elbow.rearm();
 }
 
 // "R" (2026-10-03): run_demo_live.py --mearm asks the person to let the arm hang and, on Enter, sends R. request()

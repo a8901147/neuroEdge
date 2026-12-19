@@ -143,18 +143,33 @@ class FirmwareAgreesWithPythonTest(unittest.TestCase):
         self.assertRegex(PHASE3, r"TIM3->CCR2\s*=\s*se\.shoulder;")
         self.assertRegex(PHASE3, r"TIM3->CCR3\s*=\s*se\.elbow;")
 
-    def test_the_command_uses_the_compiled_in_calibration_the_firmwares_own_raw_vector_and_elbow_reading(self):
-        self.assertRegex(PHASE3, r"edgeneuro::mearm::make_compiled_calibration\(arm_cal_storage\)")
+    def test_the_command_uses_the_calibration_sent_this_boot_the_firmwares_own_raw_vector_and_elbow_reading(self):
+        # (2026-12: no compiled-in calibration at boot -- the arm holds rest until the PC sends one; see
+        # test_a_new_calibration_or_an_imu_recovery_restarts_following_slowly)
+        self.assertRegex(PHASE3, r"const edgeneuro::mearm::pathb::Calibration\* arm_cal = nullptr;")
+        self.assertNotRegex(PHASE3, r"make_compiled_calibration")
         # (2026-10-03: through the input filter -- the raw vectors in, the filtered vector and bend to the command)
         self.assertRegex(PHASE3, r"arm_filter\.update\(\{shoulder_raw_ax,\s*shoulder_raw_ay,\s*shoulder_raw_az\},\s*"
                                  r"\{elbow_raw_ax,\s*elbow_raw_ay,\s*elbow_raw_az\},\s*kServoStepDt\)")
         self.assertRegex(PHASE3, r"edgeneuro::mearm::drive::command\(\s*arm_cal,\s*filtered\.upper,\s*filtered\.elbow_bend,"
-                                 r"\s*sp,\s*imu_health\.ok\(\),\s*&base_reach\)")
-        self.assertRegex(PHASE3, r"edgeneuro::mearm::make_compiled_base_reach\(\*arm_cal, base_reach\)")
+                                 r"\s*sp,\s*imu_ok,\s*&base_reach\)")
+        self.assertRegex(PHASE3, r"const bool imu_ok = imu_health\.ok\(\);")
+        self.assertRegex(PHASE3, r"apply_calibration_message\(g_cal_parser\.values\(\), arm_cal_storage, base_reach\)")
         self.assertRegex(PHASE3, r"sensed\.base = base_hold\.apply\(sensed\.base, edgeneuro::mearm::kBaseHysteresisUs\);")
         # (wrapped in drive::only(..., EDGENEURO_SERVO_MASK) since 2026-09-28; the default mask drives all four)
         self.assertRegex(PHASE3, r"edgeneuro::mearm::drive::only\(")
         self.assertRegex(PHASE3, r"#define EDGENEURO_SERVO_MASK 0xFu")
+
+    def test_a_new_calibration_or_an_imu_recovery_restarts_following_slowly(self):
+        # 2026-12: either can make the targets jump; the smoothing is rebuilt and the three arm ramps go back to their
+        # slow start-up rate (mearm::drive::rearm_arm), before the command is computed
+        block = re.search(r"if \(restart_following\) \{(.*?)\n\s*\}", PHASE3, re.S).group(1)
+        for line in ("arm_filter = edgeneuro::mearm::ArmInputFilter{};", "base_hold = edgeneuro::mearm::Hysteresis{};",
+                     "base_follow = edgeneuro::mearm::BaseRaiseFollow{};", "edgeneuro::mearm::drive::rearm_arm(ramps);"):
+            self.assertIn(line, block)
+        self.assertRegex(PHASE3, r"\+\+g_cal_applied;\s*restart_following = true;")
+        self.assertRegex(PHASE3, r"if \(imu_ok && !imu_was_ok\) \{\s*restart_following = true;")
+        self.assertLess(PHASE3.index("if (restart_following) {"), PHASE3.index("arm_filter.update("))
 
     def test_the_imu_health_check_is_fed_every_servo_cycle_and_a_fault_writes_nothing(self):
         # 2026-09-28: a failed sensor must stop the real arm -- the four CCR writes only happen when not holding

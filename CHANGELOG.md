@@ -34,6 +34,12 @@ versions follow [Semantic Versioning](https://semver.org/). What was verified on
   readings (not recorded); E5 in docs/EVALUATION.md plans the recordings.
 - `phase3_control_loop_main.cpp` is split into hardware modules under `firmware/src/phase3/`, and its comments no
   longer carry the development history. The generated code is unchanged.
+- The real arm's base, shoulder and elbow hold the start pose until a calibration arrives over UART after boot; the
+  calibration compiled into the firmware came from an earlier session, and the arm followed it while the PC was
+  still calibrating. A new calibration, or the IMUs' recovery from a fault, restarts following as at boot: the input
+  smoothing starts over, and the three joints walk to their new targets at the start-up rate (300 µs/s) instead of
+  the tracking rate (6000 µs/s). When a calibration does not reach the board, `run_demo_live.py` says the arm keeps
+  the one it applied in this boot or holds still, where it said the arm keeps "its previous calibration".
 - Comments, a test name, the host demos' titles and two messages of `check_hardware_ready.py` no longer use the Phase
   and Stage numbers of the original bring-up plan, which no document defines; they name the firmware target or file,
   as `firmware/README.md` does, and call the pipeline template `EdgeNeuro<>`, not "Pipeline". The comments rewritten

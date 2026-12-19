@@ -1394,11 +1394,16 @@ def _diag_int(text, key):
     return int(m.group(1)) if m else None
 
 
+# What the real arm does when a calibration does not reach the board: phase3_control_loop holds the base, shoulder and
+# elbow at the start pose until a calibration arrives in this boot, and keeps one it applied.
+ARM_KEEPS = "the real arm keeps the calibration it applied earlier in this boot, or holds still if it has none"
+
+
 def send_calibration_to_board(ser, latest, saved, timeout_s=None, diag_wait_s=None):
     """Sends the arm calibration to phase3_control_loop over UART (mearm_calibration_link; 2026-10-03:
     the real arm uses it at once, no re-flash) and waits for the board's diag line to confirm it (cal_applied
-    goes up). Never fatal: a board that does not confirm (servos-off build, older firmware) keeps its compiled-in
-    calibration, and that is said plainly. Returns True when confirmed."""
+    goes up). Never fatal: a board that does not confirm keeps what it had, and that is said plainly (ARM_KEEPS).
+    Returns True when confirmed."""
     import mearm_calibration_link
     timeout_s = CAL_CONFIRM_TIMEOUT_S if timeout_s is None else timeout_s
     diag_wait_s = CAL_DIAG_WAIT_S if diag_wait_s is None else diag_wait_s
@@ -1409,8 +1414,8 @@ def send_calibration_to_board(ser, latest, saved, timeout_s=None, diag_wait_s=No
         time.sleep(0.05)
     text = getattr(latest, "last_diag_text", None)
     if text is None:
-        print("⚠ No diag line from the board (not phase3_control_loop?), so the calibration was not sent; "
-              "the real arm keeps its previous calibration.")
+        print(f"⚠ No diag line from the board (not phase3_control_loop?), so the calibration was not sent; "
+              f"{ARM_KEEPS}.")
         return False
     before = _diag_int(text, "cal_applied")
     before_rej = _diag_int(text, "cal_rejected") or 0
@@ -1426,7 +1431,7 @@ def send_calibration_to_board(ser, latest, saved, timeout_s=None, diag_wait_s=No
                 print(f"Calibration sent; the board applied it (captured {saved.get('captured_at', 'unknown time')}).")
                 return True
             if (_diag_int(text, "cal_rejected") or 0) > before_rej:
-                print("⚠ The board rejected this calibration (invalid content); the real arm keeps its previous calibration.")
+                print(f"⚠ The board rejected this calibration (invalid content); {ARM_KEEPS}.")
                 return False
             malformed = _diag_int(text, "cal_malformed") or 0
             if malformed > before_mal:
@@ -1434,13 +1439,13 @@ def send_calibration_to_board(ser, latest, saved, timeout_s=None, diag_wait_s=No
                 break
             time.sleep(0.05)
         if not damaged:
-            print("⚠ The board did not confirm the calibration (not the servo firmware, or an older one?); "
-                  "the real arm keeps its previous calibration.")
+            print(f"⚠ The board did not confirm the calibration (not the servo firmware, or an older one?); "
+                  f"{ARM_KEEPS}.")
             return False
         if attempt < CAL_SEND_ATTEMPTS:
             print(f"Bytes were lost while sending the calibration; resending (attempt {attempt + 1})...")
     print(f"⚠ The calibration was corrupted in transit on all {CAL_SEND_ATTEMPTS} attempts (serial wiring?); "
-          "the real arm keeps its previous calibration.")
+          f"{ARM_KEEPS}.")
     return False
 
 

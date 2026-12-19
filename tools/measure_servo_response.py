@@ -9,7 +9,8 @@ Each phase starts only when you press Enter (3-second countdown) and can be redo
 range, the spread and std while you hold still (jitter), how big each step is, and how often a step hits the ramp's
 speed limit (~60 us per 10 ms update). Results go to a NEW data/servo_response_<timestamp>.json.
 
-Needs: phase3_control_loop with servos ON running, the ST-Link attached, servo power on (servos move as usual).
+Needs: phase3_control_loop with servos ON running, calibrated since its last boot (run_demo_live.py --mearm sends
+the calibration; until then the base, shoulder and elbow hold the start pose), the ST-Link attached, servo power on.
 
     python3 tools/measure_servo_response.py
 """

@@ -295,7 +295,7 @@ class CalibrationToBoardTest(unittest.TestCase):
         _c, out = run_preview(None, fx.SAVED_9_13, ticks=30, serial_factory=lambda: board, cal_timeout=3.0)
         self.assertEqual(board.cal_applied, 0)
         self.assertEqual(b"".join(board.written).count(link.encode(fx.SAVED_9_13)), rdl.CAL_SEND_ATTEMPTS)
-        self.assertIn("keeps its previous calibration", out)
+        self.assertIn("or holds still if it has none", out)
 
     def test_skip_sends_the_saved_calibration_before_R_and_confirms_it(self):
         events = []

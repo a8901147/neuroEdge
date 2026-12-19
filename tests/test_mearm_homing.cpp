@@ -113,3 +113,15 @@ TEST_CASE("homing: it is not done until EVERY servo, the claw too, is at the sta
     REQUIRE(h.active());                                                  // the claw is still on its way back
     REQUIRE(a.k < 1500u);
 }
+
+TEST_CASE("rearm_arm puts the base, shoulder and elbow ramps back into the slow rate, and leaves the claw", "[mearm][homing]") {
+    Arm a;
+    D::Homing h;
+    for (int i = 0; i < 3000; ++i) a.step(h, somewhere());   // every ramp reaches its target and tracks
+    REQUIRE((a.base.tracking() && a.shoulder.tracking() && a.elbow.tracking() && a.claw.tracking()));
+    D::rearm_arm(a);
+    REQUIRE_FALSE(a.base.tracking());
+    REQUIRE_FALSE(a.shoulder.tracking());
+    REQUIRE_FALSE(a.elbow.tracking());
+    REQUIRE(a.claw.tracking());
+}
