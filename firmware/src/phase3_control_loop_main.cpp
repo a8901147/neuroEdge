@@ -154,16 +154,15 @@ int main(void) {
     edgeneuro::mearm::ArmInputFilter arm_filter;
     edgeneuro::mearm::Hysteresis base_hold;
     edgeneuro::mearm::BaseRaiseFollow base_follow;
-    // The compiled-in calibration, validated once at boot; nullptr (rejected by Path B) holds shoulder and elbow at
-    // rest. A calibration received over UART replaces it.
+    // The arm follows only with a calibration received over UART this boot (C, which also carries the base's reach).
+    // Until then arm_cal is nullptr and drive::command holds base, shoulder and elbow at rest; the claw follows the
+    // grip. The compiled-in calibration (mearm_calibration_data.hpp) comes from an earlier session: driving with it,
+    // the arm followed a stale mount while the PC was still calibrating.
     edgeneuro::mearm::pathb::Calibration arm_cal_storage;
-    const edgeneuro::mearm::pathb::Calibration* arm_cal =
-        edgeneuro::mearm::make_compiled_calibration(arm_cal_storage) ? &arm_cal_storage : nullptr;
-    // The base's measured comfortable reach, or the default mapping if none was measured or it is unusable.
-    edgeneuro::mearm::real::BaseReach base_reach{};
-    if (arm_cal == nullptr || !edgeneuro::mearm::make_compiled_base_reach(*arm_cal, base_reach)) {
-        base_reach = arm_cal ? edgeneuro::mearm::real::default_base_reach(*arm_cal) : edgeneuro::mearm::real::BaseReach{1.0f, -1.0f};
-    }
+    const edgeneuro::mearm::pathb::Calibration* arm_cal = nullptr;
+    edgeneuro::mearm::real::BaseReach base_reach{1.0f, -1.0f};   // used only with a calibration, which sets it
+    bool imu_was_ok = false;
+    bool restart_following = false;
     // A failed IMU stops the arm (implausible, saturated or frozen readings; imu_health.hpp). Sensors made optional
     // with O<bits> are not checked, so this is constructed after read_optional_sensors_config().
     edgeneuro::ImuHealth imu_health(g_require_shoulder_imu, g_require_elbow_imu);
@@ -357,9 +356,25 @@ int main(void) {
                     if (edgeneuro::mearm::apply_calibration_message(g_cal_parser.values(), arm_cal_storage, base_reach)) {
                         arm_cal = &arm_cal_storage;
                         ++g_cal_applied;
+                        restart_following = true;   // the targets can jump with a new calibration
                     } else {
                         ++g_cal_rejected;   // the arm keeps the calibration it had
                     }
+                }
+                // Back from an IMU fault, the smoothing still holds the readings from before and during the fault.
+                const bool imu_ok = imu_health.ok();
+                if (imu_ok && !imu_was_ok) {
+                    restart_following = true;
+                }
+                imu_was_ok = imu_ok;
+                // Following starts again as at boot: the smoothing forgets the old readings, and the base, shoulder and
+                // elbow walk to their new targets at the slow start-up rate instead of the tracking rate.
+                if (restart_following) {
+                    restart_following = false;
+                    arm_filter = edgeneuro::mearm::ArmInputFilter{};
+                    base_hold = edgeneuro::mearm::Hysteresis{};
+                    base_follow = edgeneuro::mearm::BaseRaiseFollow{};
+                    edgeneuro::mearm::drive::rearm_arm(ramps);
                 }
                 if (g_home_requested) {
                     g_home_requested = false;
@@ -368,7 +383,7 @@ int main(void) {
                 const auto filtered = arm_filter.update({shoulder_raw_ax, shoulder_raw_ay, shoulder_raw_az},
                                                         {elbow_raw_ax, elbow_raw_ay, elbow_raw_az}, kServoStepDt);
                 auto sensed = edgeneuro::mearm::drive::command(arm_cal, filtered.upper, filtered.elbow_bend, sp,
-                                                               imu_health.ok(), &base_reach);
+                                                               imu_ok, &base_reach);
                 sensed.base = base_hold.apply(sensed.base, edgeneuro::mearm::kBaseHysteresisUs);
                 sensed.base = base_follow.apply(sensed.base, arm_cal, filtered.upper, kServoStepDt);
                 const auto cmd = homing.apply(edgeneuro::mearm::drive::only(sensed, EDGENEURO_SERVO_MASK), ramps);
