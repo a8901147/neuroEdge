@@ -84,6 +84,9 @@ versions follow [Semantic Versioning](https://semver.org/). What was verified on
   when its window is closed.
 - A sensor that keeps reporting 0 completed I2C reads stays a `no_response` fault; before, the fault faded out
   2.5 s after the first such diag line, because the health check only took counts that changed.
+- The firmware's IMU health check counts only changing readings toward recovery, as its comment says. A frozen value
+  that jumped one LSB and back let the arm follow it for 0.28 s each time (`imu_health.hpp`). Its comment no longer
+  says the rules are those of `sensor_health.py`: only the frozen rule is.
 - `run_demo_live.py` no longer calls RIGHT_TWIST a check outside the calibration: both paths send the calibration to
   the board, where it sets the base's right swing, and a calibration whose RIGHT_TWIST is not to the right of FORWARD
   is refused.
