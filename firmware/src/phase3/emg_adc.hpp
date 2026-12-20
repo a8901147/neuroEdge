@@ -28,6 +28,10 @@ static void adc1_init_timer_triggered(void) {
     RCC->APB2ENR |= RCC_APB2ENR_ADC1EN;
     ADC1->SQR1 &= ~ADC_SQR1_L;
     ADC1->SQR3 &= ~ADC_SQR3_SQ1;
+    // Sample for 480 ADC cycles (60 us at the 8 MHz ADC clock), not the reset value of 3 (375 ns): with 3 cycles the
+    // datasheet's R_AIN formula allows only about 2 kOhm of source impedance for 12 bits. One conversion still takes
+    // well under the 1 ms tick.
+    ADC1->SMPR2 = (ADC1->SMPR2 & ~ADC_SMPR2_SMP0) | ADC_SMPR2_SMP0;
     ADC1->CR2 |= ADC_CR2_ADON;
     delay(10000u);
     ADC1->CR2 = (ADC1->CR2 & ~(ADC_CR2_EXTEN | ADC_CR2_EXTSEL)) |

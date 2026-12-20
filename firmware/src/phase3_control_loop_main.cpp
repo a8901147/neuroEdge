@@ -373,14 +373,23 @@ int main(void) {
                 sensed.base = base_follow.apply(sensed.base, arm_cal, filtered.upper, kServoStepDt);
                 const auto cmd = homing.apply(edgeneuro::mearm::drive::only(sensed, EDGENEURO_SERVO_MASK), ramps);
                 if (!cmd.hold) {    // a failed sensor: write nothing -- every servo keeps its pulse (stops moving)
-                    TIM3->CCR1 = ramps.base.step(static_cast<float>(cmd.base), kServoStepDt);
+                    const auto base_us = ramps.base.step(static_cast<float>(cmd.base), kServoStepDt);
                     // shoulder and elbow step together, so every intermediate pose stays inside the measured envelope
                     // (mearm_joint_step.hpp)
                     const auto se = edgeneuro::mearm::joint_step(ramps.shoulder, ramps.elbow, static_cast<float>(cmd.shoulder),
                                                                  static_cast<float>(cmd.elbow), kServoStepDt);
+                    const auto claw_us = ramps.claw.step(static_cast<float>(cmd.claw), kServoStepDt);
+                    // UDIS: an update event between two of these writes would start a 20 ms frame with some channels
+                    // new and some old (shoulder and elbow outside joint_step's envelope guarantee for that frame).
+                    // With it set, all four take effect at the same update; one that falls inside is skipped. Only the
+                    // writes are inside: this block keeps the same phase to TIM3's update (both timers count the same
+                    // clock), so a longer window could skip that update every time.
+                    TIM3->CR1 |= TIM_CR1_UDIS;
+                    TIM3->CCR1 = base_us;
                     TIM3->CCR2 = se.shoulder;
                     TIM3->CCR3 = se.elbow;
-                    TIM3->CCR4 = ramps.claw.step(static_cast<float>(cmd.claw), kServoStepDt);
+                    TIM3->CCR4 = claw_us;
+                    TIM3->CR1 &= ~TIM_CR1_UDIS;
                 }
 #endif
 
